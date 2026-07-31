@@ -1,0 +1,288 @@
+// ── Design Engine — OpenAI client helpers ───────────────────────────────
+// Thin wrappers around the OpenAI HTTP API. Kept separate from the stage
+// logic so the rest of the engine never touches fetch()/auth directly.
+
+import { logApiCost } from "../credits/costContext";
+import {
+  estimateChatCost,
+  estimateImageCost,
+  estimateComparisonImageCost,
+  estimateFinalProposalsCost,
+} from "../credits/pricing";
+import type { DesignConcept } from "./conceptTypes";
+
+const OPENAI_URL = "https://api.openai.com/v1";
+
+// Model names drift over time — these are read from env so you can bump
+// them without a code change. Verify current names/pricing at
+// https://developers.openai.com/api/docs/models before going live.
+const TEXT_MODEL = process.env.OPENAI_TEXT_MODEL || "gpt-4o-mini";
+const VISION_MODEL = process.env.OPENAI_VISION_MODEL || "gpt-4o";
+// Model used for the combined "3 concepts + JSON" call via the Responses
+// API — needs to support both the built-in image_generation tool and
+// Structured Outputs (text.format json_schema) in the same turn. Verify
+// against https://platform.openai.com/docs/guides/tools-image-generation
+// before going live; this is the right shape as of when this was written,
+// but tool/model names on OpenAI's side move fast.
+const CONCEPT_MODEL = process.env.OPENAI_CONCEPT_MODEL || "gpt-4.1";
+
+function authHeaders() {
+  return {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+  };
+}
+
+/** Ask a text model for a JSON object back (used for stages 1, 2). */
+export async function chatJSON<T = unknown>(
+  system: string,
+  user: string,
+  model: string = TEXT_MODEL
+): Promise<T> {
+  const start = Date.now();
+  const res = await fetch(`${OPENAI_URL}/chat/completions`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: user },
+      ],
+      response_format: { type: "json_object" },
+      temperature: 0.7,
+    }),
+  });
+  const data = await res.json();
+  const usage = data.usage || {};
+  logApiCost({
+    stage: "analysis",
+    model,
+    inputTokens: usage.prompt_tokens,
+    outputTokens: usage.completion_tokens,
+    estimatedCostUsd: estimateChatCost(model, usage.prompt_tokens || 0, usage.completion_tokens || 0),
+    latencyMs: Date.now() - start,
+  }).catch(() => {});
+  if (!res.ok) throw new Error(data.error?.message || "OpenAI chat error");
+  const raw = data.choices?.[0]?.message?.content;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new Error(`Model did not return valid JSON: ${String(raw).slice(0, 200)}`);
+  }
+}
+
+/** Stage 8 — generate the actual card image. */
+export async function generateCardImage(
+  prompt: string,
+  quality: "low" | "medium" | "high" = "high"
+): Promise<string> {
+  const start = Date.now();
+  const res = await fetch(`${OPENAI_URL}/images/generations`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({
+      model: "gpt-image-2",
+      prompt,
+      n: 1,
+      size: "1792x1024", // ≈1.75:1, closest 16px-aligned match to a 3.5x2in card
+      quality,
+      background: "opaque",
+    }),
+  });
+  const data = await res.json();
+  logApiCost({
+    stage: "image",
+    model: "gpt-image-2",
+    estimatedCostUsd: estimateImageCost(quality),
+    latencyMs: Date.now() - start,
+  }).catch(() => {});
+  if (!res.ok) throw new Error(data.error?.message || "OpenAI image error");
+  const url = data.data?.[0]?.url;
+  const b64 = data.data?.[0]?.b64_json;
+  const imageUrl = url || (b64 ? `data:image/png;base64,${b64}` : null);
+  if (!imageUrl) throw new Error("No image returned");
+  return imageUrl;
+}
+
+/** Stage 9 — ask a vision-capable model to grade the generated image. */
+export async function visionScoreJSON<T = unknown>(
+  system: string,
+  user: string,
+  imageUrl: string,
+  model: string = VISION_MODEL
+): Promise<T> {
+  const start = Date.now();
+  const res = await fetch(`${OPENAI_URL}/chat/completions`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: "system", content: system },
+        {
+          role: "user",
+          content: [
+            { type: "text", text: user },
+            { type: "image_url", image_url: { url: imageUrl } },
+          ],
+        },
+      ],
+      response_format: { type: "json_object" },
+      temperature: 0.2,
+    }),
+  });
+  const data = await res.json();
+  const usage = data.usage || {};
+  logApiCost({
+    stage: "vision",
+    model,
+    inputTokens: usage.prompt_tokens,
+    outputTokens: usage.completion_tokens,
+    estimatedCostUsd: estimateChatCost(model, usage.prompt_tokens || 0, usage.completion_tokens || 0),
+    latencyMs: Date.now() - start,
+  }).catch(() => {});
+  if (!res.ok) throw new Error(data.error?.message || "OpenAI vision error");
+  const raw = data.choices?.[0]?.message?.content;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new Error(`Evaluator did not return valid JSON: ${String(raw).slice(0, 200)}`);
+  }
+}
+
+/**
+ * Single-call "3 concepts" generation via the Responses API: the model
+ * invokes the built-in image_generation tool (producing one comparison
+ * image with all 3 concepts, front+back each) and, in the same response,
+ * returns Structured-Outputs JSON describing each concept — exactly the
+ * "una sola llamada" flow from the architecture doc. One HTTP request from
+ * this server, whatever OpenAI does internally to fulfil it.
+ */
+export async function generateConceptsCall(
+  systemPrompt: string,
+  userPrompt: string,
+  jsonSchema: object,
+  quality: "low" | "medium" | "high" = "high"
+): Promise<{ imageBase64: string; concepts: DesignConcept[] }> {
+  const start = Date.now();
+  const res = await fetch(`${OPENAI_URL}/responses`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({
+      model: CONCEPT_MODEL,
+      input: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+      tools: [{ type: "image_generation", size: "1792x1024", quality }],
+      text: {
+        format: {
+          type: "json_schema",
+          name: "design_concepts",
+          schema: jsonSchema,
+          strict: true,
+        },
+      },
+    }),
+  });
+  const data = await res.json();
+  const usage = data.usage || {};
+  const inputTokens = usage.input_tokens ?? usage.prompt_tokens ?? 0;
+  const outputTokens = usage.output_tokens ?? usage.completion_tokens ?? 0;
+  logApiCost({
+    stage: "concept",
+    model: CONCEPT_MODEL,
+    inputTokens,
+    outputTokens,
+    estimatedCostUsd:
+      estimateChatCost(CONCEPT_MODEL, inputTokens, outputTokens) + estimateComparisonImageCost(quality),
+    latencyMs: Date.now() - start,
+  }).catch(() => {});
+
+  if (!res.ok) throw new Error(data.error?.message || "OpenAI concepts error");
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const output: any[] = data.output || [];
+  const imageItem = output.find((o) => o.type === "image_generation_call");
+  const imageBase64 = imageItem?.result;
+  if (!imageBase64) throw new Error("No comparison image returned by the concepts call");
+
+  const messageItem = output.find((o) => o.type === "message");
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const textPart = messageItem?.content?.find((c: any) => c.type === "output_text");
+  const rawJson = textPart?.text ?? data.output_text;
+  if (!rawJson) throw new Error("No concepts JSON returned by the concepts call");
+
+  let parsed: { concepts: DesignConcept[] };
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new Error(`Concepts JSON was not valid: ${String(rawJson).slice(0, 200)}`);
+  }
+  if (!parsed.concepts || parsed.concepts.length !== 3) {
+    throw new Error("Expected exactly 3 concepts back from OpenAI");
+  }
+
+  return { imageBase64, concepts: parsed.concepts };
+}
+
+/**
+ * Finalize, single call: instead of rendering just one front+back pair via
+ * 2 direct images/generations calls, this asks the Responses API (same
+ * image_generation tool as generateConceptsCall) for 3 finished, print-ready
+ * proposals — front+back each — in one HTTP round trip. The system/user
+ * prompts (finalPrompt.ts) instruct the model to invoke the tool exactly 6
+ * times in a fixed order (P1-front, P1-back, P2-front, P2-back, P3-front,
+ * P3-back), which is how the 6 returned images get paired back up here.
+ */
+export async function generateFinalProposalsCall(
+  systemPrompt: string,
+  userPrompt: string,
+  quality: "low" | "medium" | "high" = "high"
+): Promise<{ front: string; back: string }[]> {
+  const start = Date.now();
+  const res = await fetch(`${OPENAI_URL}/responses`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({
+      model: CONCEPT_MODEL,
+      input: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+      tools: [{ type: "image_generation", size: "1792x1024", quality }],
+    }),
+  });
+  const data = await res.json();
+  const usage = data.usage || {};
+  const inputTokens = usage.input_tokens ?? usage.prompt_tokens ?? 0;
+  const outputTokens = usage.output_tokens ?? usage.completion_tokens ?? 0;
+  logApiCost({
+    stage: "final",
+    model: CONCEPT_MODEL,
+    inputTokens,
+    outputTokens,
+    estimatedCostUsd:
+      estimateChatCost(CONCEPT_MODEL, inputTokens, outputTokens) + estimateFinalProposalsCost(quality),
+    latencyMs: Date.now() - start,
+  }).catch(() => {});
+
+  if (!res.ok) throw new Error(data.error?.message || "OpenAI final proposals error");
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const output: any[] = data.output || [];
+  const images = output
+    .filter((o) => o.type === "image_generation_call")
+    .map((o) => o.result as string | undefined);
+
+  if (images.length !== 6 || images.some((img) => !img)) {
+    throw new Error(`Expected 6 images (3 proposals x front/back) but got ${images.length}`);
+  }
+
+  const proposals: { front: string; back: string }[] = [];
+  for (let i = 0; i < 3; i++) {
+    proposals.push({ front: images[i * 2] as string, back: images[i * 2 + 1] as string });
+  }
+  return proposals;
+}
