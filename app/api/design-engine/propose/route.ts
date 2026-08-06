@@ -12,7 +12,7 @@ import {
 import { uploadDataUrlToStorage } from "../../../lib/storage";
 import type { ConceptInput } from "../../../lib/design-engine/conceptTypes";
 
-type ProposeBody = ConceptInput & { fingerprint?: string; designId?: string };
+type ProposeBody = ConceptInput & { fingerprint?: string; designId?: string; hasQr?: boolean };
 
 // "Una sola llamada": this is the only route that talks to OpenAI's image
 // model for the exploration phase — one Responses API call returns the
@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
       () =>
         generateConceptsCall(
           CONCEPT_SYSTEM_PROMPT,
-          buildConceptUserPrompt(currentInput),
+          buildConceptUserPrompt(currentInput, !!currentInput.hasQr),
           CONCEPTS_JSON_SCHEMA,
           "high"
         )

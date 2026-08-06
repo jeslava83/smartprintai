@@ -11,8 +11,13 @@ import { BLEED_W, BLEED_H, SAFETY_PX, PRINT_DPI } from "../design-engine/printSp
 
 /** 0.6 in at 400 dpi. Comfortably above the ~0.4 in floor for reliable phone scans. */
 export const QR_SIZE_PX = Math.round(0.6 * PRINT_DPI);
-/** White plate behind the code so it scans regardless of the artwork under it. */
-const PLATE_PAD = 14;
+/**
+ * Slim white backing behind the code. The model is told to leave that square
+ * light and empty, but a design that ignores it would make the QR unreadable,
+ * so this guarantees contrast. Kept tight and unstyled — the visible frame is
+ * the model's job now, and a second border would read as a sticker.
+ */
+const PLATE_PAD = 8;
 const PLATE = QR_SIZE_PX + PLATE_PAD * 2;
 
 /** Vector version — stays sharp at any size, useful for reprints and press. */
@@ -44,8 +49,7 @@ export async function compositeQrOntoBack(backPng: Buffer, qrUrl: string): Promi
 
   const plate = Buffer.from(
     `<svg width="${PLATE}" height="${PLATE}" xmlns="http://www.w3.org/2000/svg">
-       <rect x="0" y="0" width="${PLATE}" height="${PLATE}" rx="18" ry="18"
-             fill="#ffffff" stroke="#00000022" stroke-width="2"/>
+       <rect x="0" y="0" width="${PLATE}" height="${PLATE}" rx="10" ry="10" fill="#ffffff"/>
      </svg>`
   );
 
@@ -59,9 +63,23 @@ export async function compositeQrOntoBack(backPng: Buffer, qrUrl: string): Promi
     .toBuffer();
 }
 
-/** Where the artwork must stay clear, phrased for the image model. */
-export const QR_RESERVED_AREA_PROMPT =
-  "IMPORTANTE: en el REVERSO, deja la esquina inferior derecha visualmente despejada " +
-  "(aproximadamente el 25% inferior derecho): sin texto, sin logotipo y sin detalles importantes ahí. " +
-  "Un código QR real se colocará encima de esa zona después. " +
-  "NO dibujes ningún código QR tú mismo, ni nada que se le parezca.";
+/**
+ * Makes the QR read as part of the composition instead of a sticker.
+ *
+ * The split matters: the model designs the *housing* — a framed panel, a
+ * label, colours drawn from the palette — and we drop the real, scannable
+ * code into the empty middle of it. Asking the model to draw the code
+ * itself produces a QR-shaped pattern with wrong modules that no camera
+ * reads, which is the one failure that survives all the way to a printed
+ * run of a thousand cards.
+ */
+export const QR_RESERVED_AREA_PROMPT = [
+  "CÓDIGO QR — INTEGRACIÓN OBLIGATORIA EN EL REVERSO:",
+  "Este diseño llevará un código QR real. No es un adorno pegado encima: debe verse como un elemento más de la composición, pensado desde el principio.",
+  "Diseña, en la ESQUINA INFERIOR DERECHA del reverso, un módulo o panel que aloje el QR y que pertenezca visualmente al diseño:",
+  "- Enmárcalo con la misma gramática visual del resto (mismos bordes, misma esquina redondeada, misma línea o bloque de color que ya usas).",
+  "- Acompáñalo de una llamada corta y elegante, con la tipografía del diseño: «Escanéame», «Síguenos» o «Ver más», según encaje.",
+  "- Equilibra la composición alrededor: el resto del contenido debe estar dispuesto como si ese módulo siempre hubiera estado ahí, no arrinconado para hacerle espacio.",
+  "REGLA TÉCNICA INQUEBRANTABLE: el interior de ese módulo — el cuadrado donde irá el código — debe quedar COMPLETAMENTE VACÍO y de un color claro y liso (blanco o muy claro, sin degradados, sin textura, sin fotografía debajo, sin marca de agua).",
+  "NO dibujes el código QR ni ningún patrón de cuadritos, píxeles o mosaico dentro de ese cuadrado. Déjalo liso. El código real se imprime encima, y cualquier cosa que dibujes ahí lo haría ilegible.",
+].join("\n");

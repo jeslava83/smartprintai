@@ -1502,6 +1502,8 @@ export default function SmartPrintAI() {
           forceEnglishDesign: info.wantsEnglishDesign,
           fingerprint,
           designId: newDesignId,
+          // So the 3 previews already show the QR designed in, not added later.
+          hasQr: qrEnabled,
         }),
       });
       clearInterval(iv);

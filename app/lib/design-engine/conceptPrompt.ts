@@ -4,6 +4,7 @@
 // concepts (front + back each) shown in a single comparison image, plus a
 // structured JSON per concept.
 
+import { QR_RESERVED_AREA_PROMPT } from "../qr/render";
 import type { ConceptInput } from "./conceptTypes";
 
 export const CONCEPT_SYSTEM_PROMPT = `Eres un Director Creativo con más de 20 años de experiencia diseñando tarjetas de presentación premium.
@@ -23,7 +24,7 @@ function langLine(lang?: "es" | "en") {
     : "Responde con los nombres de estilo y los valores del JSON en español.";
 }
 
-export function buildConceptUserPrompt(input: ConceptInput): string {
+export function buildConceptUserPrompt(input: ConceptInput, hasQr = false): string {
   const servicesLine = input.services?.trim()
     ? `Servicios: ${input.services}`
     : `Servicios: el cliente no especificó servicios — propone de 3 a 5 servicios típicos y realistas para un negocio de "${input.industry}".`;
@@ -40,6 +41,7 @@ export function buildConceptUserPrompt(input: ConceptInput): string {
     "",
     "Genera 3 conceptos completamente distintos entre sí (paleta, tipografía, composición, iconografía) apropiados para esta industria y marca.",
     "Muestra frente y reverso de cada propuesta en una sola imagen comparativa.",
+    hasQr ? QR_RESERVED_AREA_PROMPT : null,
     langLine(input.lang),
     input.forceEnglishDesign
       ? "IMPORTANTE: aunque los datos anteriores (servicios, instrucciones especiales) estén en español o en otro idioma, TODO el texto visible en el diseño de la tarjeta (títulos, eslóganes, lista de servicios, cualquier texto decorativo) debe estar en INGLÉS en los 3 conceptos. Traduce el contenido al inglés de forma natural y profesional — no lo dejes en el idioma original. Esto NO aplica a los datos de contacto (nombre, empresa, teléfono, email, sitio web), que se copian exactamente como se dieron sin traducir."
