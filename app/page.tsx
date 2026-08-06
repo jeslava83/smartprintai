@@ -663,13 +663,12 @@ export default function SmartPrintAI() {
   const [genProgress, setGenProgress] = useState(0);
   const [selQty,  setSelQty]  = useState<string|null>(null);
   const [langOpen,setLangOpen]= useState(false);
-  const [isLoggedIn,setIsLoggedIn] = useState(false);
-  const [adminUsers,setAdminUsers]   = useState([{user:"jair",pass:"SmartPrint2025"}]);
-  // Remembered locally (this browser only) so the operator doesn't have to
-  // retype it every visit — never sent anywhere except the x-admin-key
-  // header on admin API calls, and never baked into the JS bundle itself
-  // (that would expose it to every site visitor, not just the admin).
-  const [adminApiKey,setAdminApiKey] = useState(() => (typeof window!=="undefined" ? localStorage.getItem("smartprint_admin_key")||"" : ""));
+  // Admin status is decided by the server from the real Supabase session
+  // (see /api/admin/me and lib/admin/auth.ts). Nothing here is a credential
+  // — this only mirrors the server's answer so the UI knows what to draw.
+  // The previous version kept a user/password pair right here in the
+  // bundle, which anyone could read with View Source.
+  const [isAdmin,setIsAdmin] = useState<boolean|null>(null);
   interface CostRow{user_id:string;email:string;designs_generated:number;total_cost_usd:number;total_revenue_usd:number;}
   const [costRows,setCostRows]       = useState<CostRow[]|null>(null);
   const [costTotals,setCostTotals]   = useState<{cost:number;revenue:number;designs:number}|null>(null);
@@ -678,7 +677,7 @@ export default function SmartPrintAI() {
   const fetchCosts = async () => {
     setCostLoading(true); setCostError("");
     try {
-      const res = await fetch("/api/admin/costs", { headers: { "x-admin-key": adminApiKey } });
+      const res = await fetch("/api/admin/costs");
       const data = await res.json();
       if(!res.ok){ setCostError(data.error||"Error"); setCostLoading(false); return; }
       setCostRows(data.rows); setCostTotals(data.totals);
@@ -703,7 +702,7 @@ export default function SmartPrintAI() {
   const fetchAdminOrders = async () => {
     setAdminOrdersLoading(true); setAdminOrdersError("");
     try {
-      const res = await fetch("/api/admin/orders", { headers: { "x-admin-key": adminApiKey } });
+      const res = await fetch("/api/admin/orders");
       const data = await res.json();
       if(!res.ok){ setAdminOrdersError(data.error||"Error"); setAdminOrdersLoading(false); return; }
       setAdminOrders(data.orders);
@@ -717,19 +716,10 @@ export default function SmartPrintAI() {
   // so after the first time, the operator just clicks "Admin" and it's
   // already there.
   useEffect(() => {
-    if (adminApiKey) localStorage.setItem("smartprint_admin_key", adminApiKey);
-  }, [adminApiKey]);
-  useEffect(() => {
-    if (page==="dashboard" && isLoggedIn && adminApiKey && !adminOrders) {
+    if (page==="dashboard" && isAdmin && !adminOrders) {
       (() => { fetchCosts(); fetchAdminOrders(); })();
     }
-  }, [page, isLoggedIn]);
-  const [showAddUser,setShowAddUser] = useState(false);
-  const [newUser,setNewUser]         = useState("");
-  const [newPass,setNewPass]         = useState("");
-  const [loginUser,setLoginUser]   = useState("");
-  const [loginPass,setLoginPass]   = useState("");
-  const [loginErr,setLoginErr]     = useState("");
+  }, [page, isAdmin]);
   const [orderNum,setOrderNum]     = useState("");
   const [orderResult,setOrderResult] = useState<null|{found:boolean;id:string;status:string;client:string;date:string;qty:string}>(null);
   const [orderLoading,setOrderLoading] = useState(false);
@@ -926,6 +916,19 @@ export default function SmartPrintAI() {
     fetch("/api/credits/status").then(r=>r.json()).then(d=>setCredits({free:d.free||0, paid:d.paid||0})).catch(()=>{});
   };
   useEffect(()=>{ refreshCredits(); },[authUser]);
+  // Ask the server whether this session is an admin whenever the signed-in
+  // user changes, then load the real data once confirmed.
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch("/api/admin/me");
+        const data = await res.json();
+        setIsAdmin(!!data.isAdmin);
+      } catch {
+        setIsAdmin(false);
+      }
+    })();
+  }, [authUser]);
 
   // Returns true (and opens the right modal) if this response should stop
   // the caller from doing anything else — never a silent failure.
@@ -1383,21 +1386,6 @@ export default function SmartPrintAI() {
     }
   };
 
-    const handleLogin = () => {
-    const match = adminUsers.find(u => u.user===loginUser.trim() && u.pass===loginPass);
-    if(match){
-      setIsLoggedIn(true); setLoginErr("");
-    } else {
-      setLoginErr("Usuario o contraseña incorrectos");
-    }
-  };
-
-  const handleAddUser = () => {
-    if(!newUser.trim()||!newPass.trim()) return;
-    setAdminUsers(prev=>[...prev,{user:newUser.trim(),pass:newPass}]);
-    setNewUser(""); setNewPass(""); setShowAddUser(false);
-  };
-
   // ════════════════════════════════════════════════════════════════════════
   // LANDING PAGE
   // ════════════════════════════════════════════════════════════════════════
@@ -1656,37 +1644,43 @@ export default function SmartPrintAI() {
     </div>
   );
 
-  if(page==="dashboard" && !isLoggedIn) return (
+  // Gate: real Supabase session whose email is on the server's admin
+  // allowlist. isAdmin starts as null (still asking the server) so we never
+  // flash "access denied" at a legitimate admin mid-check.
+  if(page==="dashboard" && isAdmin!==true) return (
     <div style={{minHeight:"100vh",color:NAVY,position:"relative",display:"flex",alignItems:"center",justifyContent:"center"}}>
       <BgLayer/>
       <div style={{position:"fixed",top:16,left:16,zIndex:50}}><AnimLogo h={34} onClick={goLanding}/></div>
-      <div style={{background:"#FFFFFF",border:`1px solid ${BORDER}`,borderRadius:20,padding:"48px 40px",width:360,position:"relative",zIndex:1,boxShadow:"0 28px 60px rgba(16,34,64,0.16)"}}>
-        {/* Top line */}
+      <div style={{background:"#FFFFFF",border:`1px solid ${BORDER}`,borderRadius:20,padding:"48px 40px",width:380,position:"relative",zIndex:1,boxShadow:"0 28px 60px rgba(16,34,64,0.16)"}}>
         <div style={{position:"absolute",top:0,left:0,right:0,height:2,background:"linear-gradient(90deg,transparent,rgba(232,89,12,0.6),transparent)",borderRadius:"20px 20px 0 0"}}/>
-        {/* Logo */}
-        <div style={{textAlign:"center" as const,marginBottom:32}}>
+        <div style={{textAlign:"center" as const,marginBottom:28}}>
           <img src={LOGO} alt="SmartPrint AI" style={{height:50,objectFit:"contain" as const}}/>
         </div>
         <div style={{fontSize:18,fontWeight:800,color:NAVY,marginBottom:4,textAlign:"center" as const}}>Panel de Administración</div>
-        <div style={{fontSize:12,color:MUTED,marginBottom:28,textAlign:"center" as const,letterSpacing:1}}>Acceso restringido</div>
+        <div style={{fontSize:12,color:MUTED,marginBottom:24,textAlign:"center" as const,letterSpacing:1}}>Acceso restringido</div>
 
-        {loginErr && <div style={{background:"rgba(220,38,38,0.08)",border:"1px solid rgba(220,38,38,0.25)",borderRadius:10,padding:"10px 14px",fontSize:12,color:"#DC2626",marginBottom:16,textAlign:"center" as const}}>{loginErr}</div>}
+        {isAdmin===null ? (
+          <div style={{textAlign:"center" as const,fontSize:13,color:MUTED,padding:"12px 0"}}>Verificando acceso…</div>
+        ) : !authUser ? (
+          <>
+            <div style={{fontSize:13,color:SLATE,lineHeight:1.7,marginBottom:20,textAlign:"center" as const}}>
+              Inicia sesión con tu cuenta de administrador para continuar.
+            </div>
+            <button onClick={()=>setAuthModal("login")} className="btn-primary" style={{width:"100%",background:ORANGE,color:"#fff",border:"none",borderRadius:10,padding:"13px 20px",fontSize:14,fontWeight:600,cursor:"pointer",boxShadow:"0 1px 2px rgba(16,34,64,0.06), 0 6px 16px rgba(232,89,12,0.20)"}}>
+              🔐 Iniciar sesión
+            </button>
+          </>
+        ) : (
+          <div style={{background:"rgba(220,38,38,0.08)",border:"1px solid rgba(220,38,38,0.25)",borderRadius:10,padding:"14px",fontSize:13,color:"#DC2626",textAlign:"center" as const,lineHeight:1.6}}>
+            La cuenta <strong>{authUser.email}</strong> no tiene acceso de administrador.
+          </div>
+        )}
 
-        <div style={{marginBottom:14}}>
-          <label style={{fontSize:10,color:MUTED,letterSpacing:1.5,textTransform:"uppercase" as const,display:"block",marginBottom:6}}>Usuario</label>
-          <input style={{width:"100%",padding:"12px 14px",borderRadius:10,background:"#F7F9FC",border:"1px solid #DCE3EC",color:NAVY,fontSize:14,outline:"none",boxSizing:"border-box" as const}} value={loginUser} onChange={e=>setLoginUser(e.target.value)} placeholder="Usuario" onKeyDown={e=>e.key==="Enter"&&handleLogin()}/>
-        </div>
-        <div style={{marginBottom:24}}>
-          <label style={{fontSize:10,color:MUTED,letterSpacing:1.5,textTransform:"uppercase" as const,display:"block",marginBottom:6}}>Contraseña</label>
-          <input type="password" style={{width:"100%",padding:"12px 14px",borderRadius:10,background:"#F7F9FC",border:"1px solid #DCE3EC",color:NAVY,fontSize:14,outline:"none",boxSizing:"border-box" as const}} value={loginPass} onChange={e=>setLoginPass(e.target.value)} placeholder="Contraseña" onKeyDown={e=>e.key==="Enter"&&handleLogin()}/>
-        </div>
-        <button onClick={handleLogin} className="btn-primary" style={{width:"100%",background:ORANGE,color:"#fff",border:"none",borderRadius:10,padding:"13px 20px",fontSize:14,fontWeight:600,letterSpacing:0.2,cursor:"pointer",boxShadow:"0 1px 2px rgba(16,34,64,0.06), 0 6px 16px rgba(232,89,12,0.20)"}}>
-          🔐 Ingresar al Dashboard
-        </button>
         <button onClick={()=>setPage("landing")} style={{width:"100%",background:"transparent",color:MUTED,border:"none",padding:"12px",fontSize:12,cursor:"pointer",marginTop:8}}>
           ← Volver al inicio
         </button>
       </div>
+      {renderCreditModals()}
     </div>
   );
 
@@ -1697,16 +1691,20 @@ export default function SmartPrintAI() {
       <div style={{maxWidth:1100,margin:"0 auto",padding:"40px 24px 80px",position:"relative",zIndex:1}}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:28}}>
           <div><h1 style={{fontSize:26,fontWeight:900,marginBottom:4,color:NAVY}}>{t.db}</h1><p style={{color:MUTED,fontSize:13}}>{t.dbSub}</p></div>
-          <button onClick={()=>{setIsLoggedIn(false);setPage("landing");}} style={{background:"rgba(220,38,38,0.08)",border:"1px solid rgba(220,38,38,0.2)",borderRadius:10,padding:"8px 16px",fontSize:12,color:"#DC2626",cursor:"pointer",display:"flex",alignItems:"center",gap:6}}>
+          <button onClick={()=>{handleUserLogout();setIsAdmin(false);setPage("landing");}} style={{background:"rgba(220,38,38,0.08)",border:"1px solid rgba(220,38,38,0.2)",borderRadius:10,padding:"8px 16px",fontSize:12,color:"#DC2626",cursor:"pointer",display:"flex",alignItems:"center",gap:6}}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#DC2626" strokeWidth="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
             Cerrar sesión
           </button>
         </div>
-        {/* ── Admin API key — unlocks everything real on this page: the ── */}
-        {/* stat cards below, Costos & Ingresos, and the Pedidos list.   */}
-        <div style={{...crd,marginBottom:20,display:"flex",gap:10,alignItems:"center"}}>
-          <input type="password" style={{...inp,flex:1}} placeholder="Admin API key" value={adminApiKey} onChange={e=>setAdminApiKey(e.target.value)} onKeyDown={e=>e.key==="Enter"&&(fetchCosts(),fetchAdminOrders())}/>
-          <button className="btn-primary" style={{...btnO,width:"auto",padding:"12px 20px"}} onClick={()=>{fetchCosts();fetchAdminOrders();}} disabled={adminOrdersLoading||!adminApiKey}>{adminOrdersLoading?"…":"Ver datos reales"}</button>
+        {/* Data loads automatically — the session is the credential now, so
+            there's nothing for the operator to type or remember. */}
+        <div style={{...crd,marginBottom:20,display:"flex",gap:12,alignItems:"center",justifyContent:"space-between",flexWrap:"wrap" as const}}>
+          <div style={{fontSize:12,color:SLATE}}>
+            Sesión de administrador: <strong style={{color:NAVY}}>{authUser?.email}</strong>
+          </div>
+          <button className="btn-outline" style={{...btnOutline,width:"auto",padding:"9px 18px",fontSize:12}} onClick={()=>{fetchCosts();fetchAdminOrders();}} disabled={adminOrdersLoading}>
+            {adminOrdersLoading?"Actualizando…":"↻ Actualizar"}
+          </button>
         </div>
         {adminOrdersError && <div style={{background:"rgba(220,38,38,0.08)",border:"1px solid rgba(220,38,38,0.25)",borderRadius:10,padding:"10px 14px",fontSize:12,color:"#DC2626",marginBottom:20}}>{adminOrdersError}</div>}
 
@@ -1738,63 +1736,6 @@ export default function SmartPrintAI() {
             </div>
           ))}
         </div>
-        {!adminOrders && <div style={{fontSize:12,color:MUTED,marginTop:-16,marginBottom:28}}>Ingresa tu Admin API key arriba para ver números reales.</div>}
-        {/* ── User Management ── */}
-        <div style={{...crd,marginBottom:20}}>
-          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:showAddUser?16:0}}>
-            <div>
-              <div style={{fontSize:14,fontWeight:700,color:NAVY}}>👥 Usuarios con acceso</div>
-              <div style={{fontSize:11,color:MUTED,marginTop:2}}>{adminUsers.length} usuario{adminUsers.length!==1?"s":""} registrado{adminUsers.length!==1?"s":""}</div>
-            </div>
-            <button onClick={()=>setShowAddUser(v=>!v)} className={showAddUser?"":"btn-primary"} style={{background:showAddUser?"rgba(220,38,38,0.08)":ORANGE,border:showAddUser?"1px solid rgba(220,38,38,0.25)":"none",borderRadius:10,padding:"8px 16px",fontSize:12,color:showAddUser?"#DC2626":"#fff",cursor:"pointer",fontWeight:600}}>
-              {showAddUser?"✕ Cancelar":"+ Agregar usuario"}
-            </button>
-          </div>
-
-          {/* Existing users list */}
-          <div style={{display:"flex",flexDirection:"column" as const,gap:8,marginTop:12}}>
-            {adminUsers.map((u,i)=>(
-              <div key={i} style={{display:"flex",justifyContent:"space-between",alignItems:"center",background:"#F7F9FC",borderRadius:10,padding:"10px 14px"}}>
-                <div style={{display:"flex",alignItems:"center",gap:10}}>
-                  <div style={{width:32,height:32,borderRadius:"50%",background:"linear-gradient(135deg,#E8590C,#F17B22)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:800,color:"#fff"}}>
-                    {u.user.charAt(0).toUpperCase()}
-                  </div>
-                  <div>
-                    <div style={{fontSize:13,fontWeight:700,color:NAVY}}>{u.user}</div>
-                    <div style={{fontSize:10,color:MUTED}}>{"•".repeat(u.pass.length)}</div>
-                  </div>
-                </div>
-                {i>0 && (
-                  <button onClick={()=>setAdminUsers(prev=>prev.filter((_,j)=>j!==i))} style={{background:"rgba(220,38,38,0.08)",border:"1px solid rgba(220,38,38,0.2)",borderRadius:8,padding:"5px 10px",fontSize:11,color:"#DC2626",cursor:"pointer"}}>
-                    Eliminar
-                  </button>
-                )}
-                {i===0 && <div style={{fontSize:10,color:"#E8590C",background:"rgba(232,89,12,0.1)",borderRadius:6,padding:"3px 8px"}}>Admin</div>}
-              </div>
-            ))}
-          </div>
-
-          {/* Add user form */}
-          {showAddUser && (
-            <div style={{marginTop:16,padding:16,background:"rgba(232,89,12,0.05)",borderRadius:12,border:"1px solid rgba(232,89,12,0.15)"}}>
-              <div style={{fontSize:12,fontWeight:700,color:"#C2410C",marginBottom:14,letterSpacing:1,textTransform:"uppercase" as const}}>Nuevo usuario</div>
-              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:12}}>
-                <div>
-                  <label style={{fontSize:10,color:MUTED,letterSpacing:1.5,display:"block",marginBottom:5,textTransform:"uppercase" as const}}>Usuario</label>
-                  <input style={{width:"100%",padding:"10px 12px",borderRadius:8,background:"#F7F9FC",border:"1px solid #DCE3EC",color:NAVY,fontSize:13,outline:"none",boxSizing:"border-box" as const}} value={newUser} onChange={e=>setNewUser(e.target.value)} placeholder="nombre"/>
-                </div>
-                <div>
-                  <label style={{fontSize:10,color:MUTED,letterSpacing:1.5,display:"block",marginBottom:5,textTransform:"uppercase" as const}}>Contraseña</label>
-                  <input style={{width:"100%",padding:"10px 12px",borderRadius:8,background:"#F7F9FC",border:"1px solid #DCE3EC",color:NAVY,fontSize:13,outline:"none",boxSizing:"border-box" as const}} value={newPass} onChange={e=>setNewPass(e.target.value)} placeholder="contraseña"/>
-                </div>
-              </div>
-              <button onClick={handleAddUser} disabled={!newUser.trim()||!newPass.trim()} className="btn-primary" style={{background:ORANGE,color:"#fff",border:"none",borderRadius:10,padding:"10px 20px",fontSize:13,fontWeight:600,cursor:"pointer",opacity:(!newUser.trim()||!newPass.trim())?0.4:1}}>
-                ✓ Guardar usuario
-              </button>
-            </div>
-          )}
-        </div>
-
         <div style={{...crd}}>
           <div style={{fontSize:13,fontWeight:700,marginBottom:16,color:NAVY}}>{t.chart}</div>
           <div style={{display:"flex",alignItems:"flex-end",gap:6,height:80}}>
