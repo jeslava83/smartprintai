@@ -1340,8 +1340,14 @@ export default function SmartPrintAI() {
   const resetConceptState = () => {
     setComparisonImage(null); setConcepts(null); setSelectedConceptIdx(null);
     setComparisonImageRef(null);
-    setQrEnabled(false); setQrInput(""); setQrError(""); setQrCode(null);
     setFinalDesign(null); setFinalizingImage(false);
+  };
+
+  // Only for starting a genuinely new order. Deliberately NOT part of
+  // resetConceptState: that one runs on every regeneration, and clearing the
+  // QR there dropped the code the customer had just entered.
+  const resetQrState = () => {
+    setQrEnabled(false); setQrInput(""); setQrError(""); setQrCode(null);
   };
 
   // Runs once, on mount, to catch the return trip from a real Stripe
@@ -2418,7 +2424,7 @@ export default function SmartPrintAI() {
 
             <div style={{display:"flex",gap:10,justifyContent:"center",flexWrap:"wrap" as const,marginBottom:12}}>
               <button className="btn-primary" style={{...btnO,width:"auto",padding:"13px 28px"}} onClick={goAccount}>{t.viewMyAccount}</button>
-              <button style={{background:"transparent",color:MUTED,border:`1px solid ${BORDER}`,borderRadius:12,padding:"13px 22px",fontSize:13,cursor:"pointer",fontWeight:600}} onClick={()=>{setStep("form");setInfo({name:"",company:"",phone:"",email:"",website:"",services:"",industry:"",logoUrl:null,wantsEmail:false,specialInstructions:"",wantsEnglishDesign:false});setSelQty(null);setLastOrderId(null);orderClaimedRef.current=false;resetConceptState();}}>
+              <button style={{background:"transparent",color:MUTED,border:`1px solid ${BORDER}`,borderRadius:12,padding:"13px 22px",fontSize:13,cursor:"pointer",fontWeight:600}} onClick={()=>{setStep("form");setInfo({name:"",company:"",phone:"",email:"",website:"",services:"",industry:"",logoUrl:null,wantsEmail:false,specialInstructions:"",wantsEnglishDesign:false});setSelQty(null);setLastOrderId(null);orderClaimedRef.current=false;resetConceptState();resetQrState();}}>
                 {t.newOrder}
               </button>
             </div>
