@@ -107,6 +107,10 @@ export async function POST(req: NextRequest) {
         },
       ],
       metadata: { order_id: order.id },
+      // Stripe always asks for an email, so without this the customer types
+      // it a second time — and can mistype it, leaving the order confirmation
+      // pointing somewhere they never see. Prefer what they already gave us.
+      ...(order.contact_email ? { customer_email: order.contact_email } : {}),
       success_url: `${origin}/?order_id=${order.id}&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}/?orderCancelled=1`,
     });
