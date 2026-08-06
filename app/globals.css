@@ -34,6 +34,87 @@ body {
   cursor: not-allowed;
 }
 
+/* Comparison image magnifier — 40% zoom on hover so the customer can
+   actually read the 3 options before committing. transform-origin is set
+   inline from the cursor position (see page.tsx), so the zoom goes where
+   you point instead of always to the centre. The frame clips the overflow
+   so the page layout doesn't shift while zooming. */
+.zoom-frame {
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.zoom-img {
+  transition: transform 0.25s ease;
+  will-change: transform;
+}
+.zoom-frame:hover .zoom-img {
+  transform: scale(1.4);
+}
+/* Touch devices have no hover — a stuck 1.4x zoom there would just crop
+   the design with no way to undo it. */
+@media (hover: none) {
+  .zoom-frame {
+    cursor: default;
+  }
+  .zoom-frame:hover .zoom-img {
+    transform: none;
+  }
+}
+
+/* Indeterminate progress bar for the post-payment render wait. The real
+   duration isn't knowable (one OpenAI call, no streaming), so this shows
+   motion rather than a fake percentage that would stall at 99%. */
+@keyframes indeterminate-slide {
+  0% { left: -40%; }
+  100% { left: 100%; }
+}
+.progress-track {
+  position: relative;
+  overflow: hidden;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(232, 89, 12, 0.14);
+}
+.progress-track::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 40%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #e8590c, #f17b22);
+  animation: indeterminate-slide 1.4s ease-in-out infinite;
+}
+
+/* "We're working on it" gears for the post-payment render wait. The two
+   gears mesh, so they must turn in opposite directions at the same rate or
+   the illusion breaks. */
+@keyframes gear-cw {
+  to { transform: rotate(360deg); }
+}
+@keyframes gear-ccw {
+  to { transform: rotate(-360deg); }
+}
+.gear-cw {
+  animation: gear-cw 4s linear infinite;
+  transform-origin: 50% 50%;
+}
+.gear-ccw {
+  animation: gear-ccw 4s linear infinite;
+  transform-origin: 50% 50%;
+}
+@keyframes msg-fade {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.working-msg {
+  animation: msg-fade 0.45s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gear-cw, .gear-ccw, .working-msg { animation: none; }
+  .progress-track::after { animation: none; width: 100%; opacity: 0.5; }
+}
+
 .btn-outline {
   transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
 }

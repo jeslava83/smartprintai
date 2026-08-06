@@ -14,6 +14,7 @@ import FingerprintJS from "@fingerprintjs/fingerprintjs";
 import { getSupabaseBrowserClient } from "./lib/supabase/browser";
 import type { Session } from "@supabase/supabase-js";
 import { CREDIT_PACKAGES } from "./lib/credits/pricing";
+import { addressAutocomplete, type AddressSuggestion } from "./lib/mapbox";
 import type { DesignConcept, FinalProposal } from "./lib/design-engine/conceptTypes";
 
 // ── Types ─────────────────────────────────────────────────────────────────
@@ -169,15 +170,24 @@ interface CustomerOrder {
   status: "processing" | "printing" | "shipped" | "delivered";
   tracking_number: string | null;
 }
+interface MyProfile {
+  first_name: string;
+  last_name: string;
+  address: string;
+  interior_number: string | null;
+  city: string;
+  state: string;
+  postal_code: string | null;
+  phone: string;
+}
 type Step    = "form"|"generating"|"preview"|"qty"|"shipping"|"payment"|"confirm";
 type Side    = "front"|"back";
-type PayM    = "card"|"apple"|"google"|"paypal";
 type StyleK  = "bold"|"luxury"|"modern";
 interface Palette{ bg:string;accent:string;dark:string;text:string;muted:string;alt?:string; }
 interface Design { id:string;style:StyleK;label:string;palette:Palette;font:string; }
 interface Info   { name:string;company:string;phone:string;email:string;website:string;services:string;industry:string;logoUrl:string|null;wantsEmail:boolean;specialInstructions:string;wantsEnglishDesign:boolean; }
 interface Ship   { fullName:string;address:string;city:string;state:string;zip:string;country:string; }
-interface Pay    { num:string;exp:string;cvv:string;name:string;method:PayM; }
+interface SignupProfile { firstName:string;lastName:string;address:string;interiorNumber:string;city:string;state:string;postalCode:string;phone:string; }
 
 // ── Translations ──────────────────────────────────────────────────────────
 const T: Record<Lang,Record<string,string>> = {
@@ -188,35 +198,37 @@ const T: Record<Lang,Record<string,string>> = {
     h1:"Tu tarjeta de presentación,",h2:"diseñada por IA.",
     sub:"Ingresa tus datos. La IA crea 3 diseños únicos de frente y reverso. Imprimimos miles en días.",
     cta:"Crear Mis Tarjetas →",ctaS:"Crear Tarjetas",
-    feat1:"Sin suscripción",feat2:"Diseño IA gratis",feat3:"Envío incluido",feat4:"Garantía calidad",feat5:"Pago seguro",
+    feat1:"Sin suscripción",feat2:"Diseño IA gratis",feat3:"Envío express",feat4:"Garantía calidad",feat5:"Pago seguro",
     authSignupTitle:"Crea tu cuenta",authLoginTitle:"Inicia sesión",
     authSignupSub:"Crea una cuenta para comprar diseños AI y seguir creando tarjetas.",authLoginSub:"Bienvenido de nuevo",
     authEmail:"Correo electrónico",authPassword:"Contraseña (mín. 8 caracteres)",
+    signFirstName:"Nombre",signLastName:"Apellido",signPhone:"Teléfono",signAddress:"Dirección",signInterior:"Número interior (opcional)",signCity:"Ciudad",signState:"Estado",signPostal:"Código postal (opcional)",
     authSubmitSignup:"Crear cuenta",authSubmitLogin:"Iniciar sesión",
     authSwitchToLogin:"¿Ya tienes cuenta? Inicia sesión",authSwitchToSignup:"¿No tienes cuenta? Regístrate",
+    authOrDivider:"o continúa con",authGoogleBtn:"Continuar con Google",authAppleBtn:"Continuar con Apple",
     buyModalTitle:"Comprar Diseños AI",buyModalSub:"Elige un paquete y sigue creando tarjetas con IA",buyCta:"Comprar",
     creditsLabel:"diseños disponibles",designsWord:"diseños",
     personalizeTitle:"🎨 Personalizar (gratis)",personalizeSub:"Cambia el estilo al instante — no usa IA ni consume créditos",
     rateLimitMsg:"Demasiados intentos. Espera unos minutos e inténtalo de nuevo.",noCreditMsg:"No te quedan diseños disponibles.",
     userLogout:"Cerrar sesión",
-    conceptWord:"Concepto",chooseConcept:"Elegir este concepto y generar versión final",
-    finalizing:"Generando tu versión final lista para imprimir...",editInfo:"Editar información",
-    regen3:"Generar 3 nuevos conceptos",
-    finalPickTitle:"Elige tu propuesta final",finalPickSub:"3 propuestas finales en alta resolución, frente y reverso, generadas en una sola llamada a la IA. Elige la que más te guste.",proposalWord:"Propuesta",backToProposals:"Volver a las propuestas",
+    conceptWord:"Opción",
+    editInfo:"Editar información",
+    regen3:"Generar 3 nuevos diseños",regen3TokenCost:"3 tokens",
     finalReadyTitle:"Tu diseño está listo",
-    finalReadySub:"Frente y reverso en alta resolución, listos para imprimir.",
+    generatingFinal:"Generando tu diseño final listo para imprimir...",generatingFinalFailed:"Tu diseño final se está preparando — recibirás un aviso en cuanto esté listo.",
+    saveOrderTitle:"💾 Guarda este pedido",saveOrderDesc:"Crea una cuenta para ver este pedido (y los siguientes) en tu historial.",
     downloadPdf:"Descargar PDF",downloadPng:"Descargar PNG",
     howBadge:"Proceso Simple",howTitle:"Cómo",howTitleAccent:"funciona",
     howSub:"Nuestro sistema combina IA y calidad profesional para entregar tus tarjetas perfectas.",
     howBig:"De la idea a la impresión en 4 pasos",
     s1t:"Describe tu negocio",s1d:"Completa el formulario con tu información: nombre, teléfono, servicios, logo y preferencias. En menos de 60 segundos.",
     s2t:"La IA crea tu diseño",s2d:"Nuestra IA genera diseños únicos para frente y reverso, con la mejor tipografía, colores y composición profesional.",
-    s3t:"Selecciona cantidad",s3d:"Elige entre 1,000 y 50,000 tarjetas. Obtén precio instantáneo con impresión premium y envío incluido.",
+    s3t:"Selecciona cantidad",s3d:"Elige entre 1,000 y 50,000 tarjetas. Obtén precio instantáneo con impresión premium y envío express.",
     s4t:"Recibe tus tarjetas",s4d:"Impresión profesional en alta calidad y entrega segura en tu domicilio en 5 a 7 días hábiles.",
     pBadge:"Impresión Profesional",pTitle:"Precios de",pTitleAccent:"tarjetas",
-    pSub:"Impresión profesional a todo color en cartulina premium. Colores vibrantes, acabados de alta calidad y envío incluido.",
+    pSub:"Impresión profesional a todo color en cartulina premium. Colores vibrantes, acabados de alta calidad y envío express.",
     pf1t:"Calidad profesional",pf1d:"Diseños listos para impresión en alta resolución.",
-    pf2t:"Envío incluido",pf2d:"A todo Estados Unidos sin costo adicional.",
+    pf2t:"Envío express",pf2d:"Entrega rápida y rastreada a todo Estados Unidos.",
     pf3t:"Impresión premium",pf3d:"Colores vibrantes y alta durabilidad.",
     pf4t:"Pago seguro",pf4d:"Procesado por Stripe con encriptación SSL.",
     tokBadge:"Sistema de Tokens",tokTitle:"Modelo de",tokTitleAccent:"tokens",
@@ -230,7 +242,7 @@ const T: Record<Lang,Record<string,string>> = {
     tokBuyTitle:"Confirmar tu compra",tokBuyBackToOptions:"← Volver a los paquetes",tokBuySummary:"Resumen del paquete",
     tokBuyComingSoon:"El pago para paquetes de tokens estará disponible muy pronto. Te avisaremos por correo en cuanto puedas completar esta compra.",
     tokBuyConfirmBtn:"Confirmar y pagar",tokBuyBackBtn:"Volver al inicio",
-    unit:"tarjetas",perUnit:"USD · envío incluido",startNow:"Empezar ahora →",
+    unit:"tarjetas",perUnit:"USD · envío express",shippingLabel:"Envío",startNow:"Empezar ahora →",
     galTitle:"Tarjetas diseñadas con Smart Print AI",galSub:"Cada diseño es único. Generado 100% con inteligencia artificial.",
     galCta:"Crear el mío →",
     testTitle:"Lo que dicen nuestros clientes",
@@ -244,19 +256,19 @@ const T: Record<Lang,Record<string,string>> = {
     fn:"Nombre completo",fc:"Empresa / Negocio",fp:"Teléfono",fe:"Email",fw:"Sitio web (opcional)",
     fi:"Industria",fs:"Describe tus servicios...",fl:"Subir Logo (opcional)",flOk:"Logo cargado ✓",
     wantsEnglishLabel:"¿Quieres tu diseño en inglés?",wantsEnglishHint:"El texto de tu diseño (servicios, frases) se generará en inglés en lugar de español.",
-    selInd:"Selecciona tu industria",genBtn:"Generar mis tarjetas con IA",genTitle:"La IA está diseñando...",
+    selInd:"Selecciona tu industria",zoomHint:"Pasa el mouse sobre la imagen para acercar y ver el detalle",generatingFinalWait:"Estamos creando la copia exacta de tu diseño en calidad de impresión. Puede tardar un par de minutos — no cierres esta página.",trackingNoticeTitle:"Te mantendremos informado",trackingNoticeBody:"Te enviamos un correo con tu número de orden y el total. Te avisaremos por email del estado de tu pedido y de tu número de rastreo en cuanto lo enviemos.",finishBtn:"Finalizar",workingTitle:"¡Espera un momento! Estamos trabajando en la vista final de tu diseño",workingMsgs:"Preparando tu diseño...|Ajustando colores y tipografía...|Aplicando el formato de impresión...|Ya casi está lista...|Un poco más, casi terminamos...",genBtn:"Generar mis tarjetas con IA",genTitle:"La IA está diseñando...",
     scrollHint:"← Desliza para ver ejemplos →",
     pvTitle:"Tus Diseños",pvSub:"3 diseños únicos generados por IA. Selecciona tu favorito.",
     front:"Frente",back:"Reverso",regen:"↻ Regenerar",selDes:"Seleccionar este diseño",
     editTitle:"✏️ Personaliza tu diseño",editSub:"Edita y ve los cambios en tiempo real",
     livePreview:"Vista previa en tiempo real",
-    emailOpt:"📧 Recibir mi diseño por email",emailDesc:"Recibirás tu diseño en alta resolución en PDF y PNG en tu correo.",
-    contQ:"Continuar con este diseño →",
+    emailOpt:"📄 Descargar tu diseño en PDF",emailDesc:"Recibirás tu diseño final en alta resolución (PDF y PNG) por correo, listo para descargar cuando quieras.",
+    contQ:"Continuar →",
     qTitle:"Selecciona Cantidad",qSub:"¿Cuántas tarjetas necesitas?",contS:"Continuar al envío →",
     shTitle:"Datos de Envío",shSub:"¿A dónde enviamos tus tarjetas?",
-    sfn:"Nombre completo",sad:"Dirección",sci:"Ciudad",sst:"Estado / Provincia",szp:"Código Postal",sco:"País",
+    sfn:"Nombre completo",sad:"Dirección",sci:"Ciudad",sst:"Estado",szp:"Código Postal",sco:"País",selState:"Selecciona tu estado",usOnlyNote:"Por ahora solo enviamos dentro de Estados Unidos.",
     contP:"Continuar al pago →",
-    payTitle:"Pago",nameCard:"Nombre en la tarjeta",cardN:"Número de tarjeta",exp:"MM/AA",cvv:"CVV",
+    payTitle:"Pago",stripeRedirectMsg:"Al continuar se abrirá una ventana segura de Stripe para completar tu pago.",
     secure:"Pago 100% seguro y encriptado SSL",placeO:"Realizar Pedido",
     confTitle:"¡Orden Confirmada!",confSub:"Tus tarjetas están siendo preparadas. Recibirás un correo pronto.",
     summary:"Resumen del Pedido",oOrderId:"N.º de pedido",oClient:"Cliente",oQty:"Cantidad",oShip:"Envío a",oTotal:"Total",
@@ -264,7 +276,6 @@ const T: Record<Lang,Record<string,string>> = {
     myAccountLabel:"Mi cuenta",myAccountTitle:"Mi Cuenta",myOrdersTitle:"Mis Pedidos",noOrdersYet:"Aún no tienes pedidos.",
     trackingLabel:"Rastreo",pleaseLoginForAccount:"Inicia sesión para ver tu cuenta y tus pedidos.",viewMyAccount:"📊 Ver mi cuenta",
     osProcessing:"Procesando",osPrinting:"Imprimiendo",osShipped:"Enviado",osDelivered:"Entregado",
-    rApple:"Serás redirigido a Apple Pay.",rGoogle:"Serás redirigido a Google Pay.",rPaypal:"Serás redirigido a PayPal.",
     emailDesign:"Diseño por email",cards:"Tarjetas",
     inds:"Construcción,Plomería,Limpieza,Jardinería,Techos,Tecnología,Legal,Médico,Bienes Raíces,Restaurante,Belleza & Salón,Finanzas,Automotriz,Fotografía,Consultoría,Árbol & Paisajismo",
   },
@@ -275,35 +286,37 @@ const T: Record<Lang,Record<string,string>> = {
     h1:"Your business card,",h2:"designed by AI.",
     sub:"Enter your info. AI creates 3 unique front & back designs. Print thousands in days.",
     cta:"Create My Cards →",ctaS:"Create Cards",
-    feat1:"No subscription",feat2:"Free AI design",feat3:"Shipping included",feat4:"Quality guarantee",feat5:"Secure payment",
+    feat1:"No subscription",feat2:"Free AI design",feat3:"Express shipping",feat4:"Quality guarantee",feat5:"Secure payment",
     authSignupTitle:"Create your account",authLoginTitle:"Log in",
     authSignupSub:"Create an account to buy AI designs and keep making cards.",authLoginSub:"Welcome back",
     authEmail:"Email",authPassword:"Password (min. 8 characters)",
+    signFirstName:"First name",signLastName:"Last name",signPhone:"Phone",signAddress:"Address",signInterior:"Apt/Suite number (optional)",signCity:"City",signState:"State",signPostal:"ZIP / Postal code (optional)",
     authSubmitSignup:"Create account",authSubmitLogin:"Log in",
     authSwitchToLogin:"Already have an account? Log in",authSwitchToSignup:"Don't have an account? Sign up",
+    authOrDivider:"or continue with",authGoogleBtn:"Continue with Google",authAppleBtn:"Continue with Apple",
     buyModalTitle:"Buy AI Designs",buyModalSub:"Pick a package and keep creating cards with AI",buyCta:"Buy",
     creditsLabel:"designs available",designsWord:"designs",
     personalizeTitle:"🎨 Customize (free)",personalizeSub:"Change the style instantly — no AI, no credits used",
     rateLimitMsg:"Too many attempts. Please wait a few minutes and try again.",noCreditMsg:"You have no designs left.",
     userLogout:"Log out",
-    conceptWord:"Concept",chooseConcept:"Choose this concept and generate final version",
-    finalizing:"Generating your final print-ready version...",editInfo:"Edit information",
-    regen3:"Generate 3 new concepts",
-    finalPickTitle:"Choose your final proposal",finalPickSub:"3 final high-resolution proposals, front and back, generated in one single AI call. Pick your favorite.",proposalWord:"Proposal",backToProposals:"Back to proposals",
+    conceptWord:"Option",
+    editInfo:"Edit information",
+    regen3:"Generate 3 new designs",regen3TokenCost:"3 tokens",
     finalReadyTitle:"Your design is ready",
-    finalReadySub:"Front and back in high resolution, ready to print.",
+    generatingFinal:"Generating your final print-ready design...",generatingFinalFailed:"Your final design is still being prepared — we'll let you know once it's ready.",
+    saveOrderTitle:"💾 Save this order",saveOrderDesc:"Create an account to see this order (and future ones) in your history.",
     downloadPdf:"Download PDF",downloadPng:"Download PNG",
     howBadge:"Simple Process",howTitle:"How it",howTitleAccent:"works",
     howSub:"Our system combines AI and professional quality to deliver your perfect business cards.",
     howBig:"From idea to print in 4 steps",
     s1t:"Describe your business",s1d:"Fill in your info: name, phone, services, logo and preferences. In less than 60 seconds.",
     s2t:"AI creates your design",s2d:"Our AI generates unique front & back designs with the best typography, colors and professional composition.",
-    s3t:"Select quantity",s3d:"Choose between 1,000 and 50,000 cards. Get instant pricing with premium printing and shipping included.",
+    s3t:"Select quantity",s3d:"Choose between 1,000 and 50,000 cards. Get instant pricing with premium printing and express shipping.",
     s4t:"Receive your cards",s4d:"Professional high-quality printing and secure delivery to your door in 5-7 business days.",
     pBadge:"Professional Printing",pTitle:"Card",pTitleAccent:"pricing",
-    pSub:"Full-color professional printing on premium cardstock. Vibrant colors, high-quality finishes, and shipping included.",
+    pSub:"Full-color professional printing on premium cardstock. Vibrant colors, high-quality finishes, and express shipping.",
     pf1t:"Professional quality",pf1d:"Print-ready designs in high resolution.",
-    pf2t:"Shipping included",pf2d:"Anywhere in the US at no extra cost.",
+    pf2t:"Express shipping",pf2d:"Fast, tracked delivery anywhere in the US.",
     pf3t:"Premium printing",pf3d:"Vibrant colors and high durability.",
     pf4t:"Secure payment",pf4d:"Processed by Stripe with SSL encryption.",
     tokBadge:"Token System",tokTitle:"Token",tokTitleAccent:"model",
@@ -317,7 +330,7 @@ const T: Record<Lang,Record<string,string>> = {
     tokBuyTitle:"Confirm your purchase",tokBuyBackToOptions:"← Back to packages",tokBuySummary:"Package summary",
     tokBuyComingSoon:"Payment for token packages will be available very soon. We'll email you as soon as you can complete this purchase.",
     tokBuyConfirmBtn:"Confirm and pay",tokBuyBackBtn:"Back to home",
-    unit:"cards",perUnit:"USD · shipping included",startNow:"Start now →",
+    unit:"cards",perUnit:"USD · express shipping",shippingLabel:"Shipping",startNow:"Start now →",
     galTitle:"Cards designed with Smart Print AI",galSub:"Every design is unique. 100% AI generated.",
     galCta:"Create mine →",
     testTitle:"What our clients say",
@@ -331,19 +344,19 @@ const T: Record<Lang,Record<string,string>> = {
     fn:"Full Name",fc:"Company / Business",fp:"Phone",fe:"Email",fw:"Website (optional)",
     fi:"Industry",fs:"Describe your services...",fl:"Upload Logo (optional)",flOk:"Logo uploaded ✓",
     wantsEnglishLabel:"Do you want your design in English?",wantsEnglishHint:"Your design text (services, taglines) will be generated in English.",
-    selInd:"Select your industry",genBtn:"Generate my cards with AI",genTitle:"AI is designing...",
+    selInd:"Select your industry",zoomHint:"Hover over the image to zoom in and see the detail",generatingFinalWait:"We are creating the exact print-quality copy of your design. This can take a couple of minutes — please keep this page open.",trackingNoticeTitle:"We will keep you posted",trackingNoticeBody:"We sent you an email with your order number and total. We will email you your order status and tracking number as soon as it ships.",finishBtn:"Finish",workingTitle:"Hang tight! We are building the final view of your design",workingMsgs:"Preparing your design...|Fine-tuning colors and typography...|Applying the print format...|Almost ready...|Just a little more, nearly done...",genBtn:"Generate my cards with AI",genTitle:"AI is designing...",
     scrollHint:"← Scroll to see examples →",
     pvTitle:"Your Designs",pvSub:"3 unique AI-generated designs. Select your favorite.",
     front:"Front",back:"Back",regen:"↻ Regenerate",selDes:"Select this design",
     editTitle:"✏️ Customize your design",editSub:"Edit and see changes in real time",
     livePreview:"Live preview",
-    emailOpt:"📧 Receive my design by email",emailDesc:"You'll receive your high-res design in PDF and PNG format directly to your email.",
-    contQ:"Continue with this design →",
+    emailOpt:"📄 Download your PDF design",emailDesc:"You'll get your final high-res design (PDF and PNG) emailed to you, ready to download anytime.",
+    contQ:"Continue →",
     qTitle:"Select Quantity",qSub:"How many cards do you need?",contS:"Continue to shipping →",
     shTitle:"Shipping Info",shSub:"Where should we send your cards?",
-    sfn:"Full Name",sad:"Street Address",sci:"City",sst:"State / Province",szp:"ZIP Code",sco:"Country",
+    sfn:"Full Name",sad:"Street Address",sci:"City",sst:"State",szp:"ZIP Code",sco:"Country",selState:"Select your state",usOnlyNote:"We currently only ship within the United States.",
     contP:"Continue to payment →",
-    payTitle:"Payment",nameCard:"Name on card",cardN:"Card Number",exp:"MM/YY",cvv:"CVV",
+    payTitle:"Payment",stripeRedirectMsg:"Continuing will open a secure Stripe window to complete your payment.",
     secure:"100% secure SSL encrypted payment",placeO:"Place Order",
     confTitle:"Order Confirmed!",confSub:"Your cards are being prepared. Confirmation email coming soon.",
     summary:"Order Summary",oOrderId:"Order #",oClient:"Client",oQty:"Quantity",oShip:"Ship to",oTotal:"Total",
@@ -351,16 +364,34 @@ const T: Record<Lang,Record<string,string>> = {
     myAccountLabel:"My account",myAccountTitle:"My Account",myOrdersTitle:"My Orders",noOrdersYet:"You don't have any orders yet.",
     trackingLabel:"Tracking",pleaseLoginForAccount:"Log in to see your account and orders.",viewMyAccount:"📊 View my account",
     osProcessing:"Processing",osPrinting:"Printing",osShipped:"Shipped",osDelivered:"Delivered",
-    rApple:"You'll be redirected to Apple Pay.",rGoogle:"You'll be redirected to Google Pay.",rPaypal:"You'll be redirected to PayPal.",
     emailDesign:"Email design",cards:"Cards",
     inds:"Construction,Plumbing,Cleaning,Landscaping,Roofing,Technology,Legal,Medical,Real Estate,Restaurant,Beauty & Salon,Finance,Automotive,Photography,Consulting,Tree Services",
   },
-  fr:{tag:"IA · Design · Impression Pro",navHow:"Comment ça marche",navEx:"Exemples",navPricing:"Tarifs",navTest:"Avis",navFaq:"FAQ",ctaSecondary:"Voir des exemples",socialProof:"Plus de 15 000 cartes imprimées et des clients ravis",h1:"Votre carte de visite,",h2:"conçue par l'IA.",sub:"Entrez vos infos. L'IA crée 3 designs uniques. Imprimez des milliers en jours.",cta:"Créer mes cartes →",ctaS:"Créer cartes",feat1:"Sans abonnement",feat2:"Design IA gratuit",feat3:"Livraison incluse",feat4:"Garantie qualité",feat5:"Paiement sécurisé",authSignupTitle:"Créez votre compte",authLoginTitle:"Connexion",authSignupSub:"Créez un compte pour acheter des designs IA et continuer à créer des cartes.",authLoginSub:"Content de vous revoir",authEmail:"Email",authPassword:"Mot de passe (min. 8 caractères)",authSubmitSignup:"Créer un compte",authSubmitLogin:"Se connecter",authSwitchToLogin:"Déjà un compte ? Connectez-vous",authSwitchToSignup:"Pas de compte ? Inscrivez-vous",buyModalTitle:"Acheter des Designs IA",buyModalSub:"Choisissez un pack et continuez à créer des cartes avec l'IA",buyCta:"Acheter",creditsLabel:"designs disponibles",designsWord:"designs",personalizeTitle:"🎨 Personnaliser (gratuit)",personalizeSub:"Changez le style instantanément — sans IA, sans crédit",rateLimitMsg:"Trop de tentatives. Attendez quelques minutes et réessayez.",noCreditMsg:"Il ne vous reste plus de designs.",userLogout:"Déconnexion",conceptWord:"Concept",chooseConcept:"Choisir ce concept et générer la version finale",finalizing:"Génération de votre version finale prête à imprimer...",editInfo:"Modifier les informations",regen3:"Générer 3 nouveaux concepts",finalPickTitle:"Choisissez votre proposition finale",finalPickSub:"3 propositions finales en haute résolution, recto et verso, générées en un seul appel à l'IA. Choisissez votre préférée.",proposalWord:"Proposition",backToProposals:"Retour aux propositions",finalReadyTitle:"Votre design est prêt",finalReadySub:"Recto et verso en haute résolution, prêts à imprimer.",downloadPdf:"Télécharger le PDF",downloadPng:"Télécharger le PNG",howBadge:"Processus Simple",howTitle:"Comment ça",howTitleAccent:"marche",howSub:"Notre système combine IA et qualité professionnelle.",howBig:"De l'idée à l'impression en 4 étapes",s1t:"Décrivez votre entreprise",s1d:"Remplissez le formulaire en moins de 60 secondes.",s2t:"L'IA crée votre design",s2d:"Designs uniques recto-verso avec la meilleure typographie.",s3t:"Sélectionnez la quantité",s3d:"De 1 000 à 50 000 cartes avec livraison incluse.",s4t:"Recevez vos cartes",s4d:"Impression professionnelle livrée en 5-7 jours ouvrables.",pBadge:"Impression Professionnelle",pTitle:"Tarifs des",pTitleAccent:"cartes",pSub:"Impression professionnelle en couleur sur carton premium. Couleurs vives, finitions haut de gamme et livraison incluse.",pf1t:"Qualité professionnelle",pf1d:"Designs prêts à imprimer en haute résolution.",pf2t:"Livraison incluse",pf2d:"Partout aux États-Unis sans frais supplémentaires.",pf3t:"Impression premium",pf3d:"Couleurs vives et grande durabilité.",pf4t:"Paiement sécurisé",pf4d:"Traité par Stripe avec chiffrement SSL.",tokBadge:"Système de Tokens",tokTitle:"Modèle de",tokTitleAccent:"tokens",tokSub:"Générez des designs incroyables avec l'IA en utilisant des tokens. Chaque action sur la plateforme consomme des tokens.",tokHowTitle:"Comment utiliser les tokens ?",tokUse1Label:"Générer 1 design (3 propositions)",tokUse1Cost:"10 tokens",tokUse2Label:"Générer un design supplémentaire",tokUse2Cost:"10 tokens",tokUse3Label:"Télécharger les fichiers finaux",tokUse3Cost:"5 tokens",tokPkgTitle:"Packs de tokens",tokPopular:"Le Plus Populaire",tokPerToken:"par token",tokFoot1:"Sans abonnement",tokFoot2:"Sans expiration",tokFoot3:"Vos tokens n'expirent jamais",tokFoot4:"Support réel quand vous en avez besoin",tokBuyTitle:"Confirmez votre achat",tokBuyBackToOptions:"← Retour aux packs",tokBuySummary:"Résumé du pack",tokBuyComingSoon:"Le paiement des packs de tokens sera bientôt disponible. Nous vous enverrons un email dès que vous pourrez finaliser cet achat.",tokBuyConfirmBtn:"Confirmer et payer",tokBuyBackBtn:"Retour à l'accueil",unit:"cartes",perUnit:"USD · livraison incluse",startNow:"Commencer →",galTitle:"Cartes conçues avec Smart Print AI",galSub:"Chaque design est unique. 100% IA.",galCta:"Créer le mien →",testTitle:"Ce que disent nos clients",faqTitle:"Questions fréquentes",finalTitle:"Prêt à imprimer?",finalSub:"Design IA gratuit. Payez à la confirmation.",finalCta:"Créer mes cartes →",privacy:"Confidentialité",terms:"Conditions",contact:"Contact",support:"Support",rights:"© 2025 SmartPrint AI",db:"Tableau de bord",dbSub:"Gestion des commandes",tot:"Commandes",proc:"En cours",del:"Livrées",rev:"Revenus",rec:"Commandes récentes",newO:"+ Nouvelle commande",chart:"Commandes par mois",fTitle:"Vos Informations",fSub:"L'IA crée des designs uniques en secondes",fn:"Nom complet",fc:"Entreprise",fp:"Téléphone",fe:"Email",fw:"Site web (optionnel)",fi:"Secteur",fs:"Décrivez vos services...",fl:"Télécharger logo (optionnel)",flOk:"Logo chargé ✓",wantsEnglishLabel:"Voulez-vous votre design en anglais ?",wantsEnglishHint:"Le texte de votre design (services, slogans) sera généré en anglais.",selInd:"Sélectionnez votre secteur",genBtn:"Générer mes cartes avec l'IA",genTitle:"L'IA est en train de concevoir...",scrollHint:"← Faites défiler pour voir →",pvTitle:"Vos Designs",pvSub:"3 designs IA uniques. Choisissez votre préféré.",front:"Recto",back:"Verso",regen:"↻ Régénérer",selDes:"Sélectionner ce design",editTitle:"✏️ Personnalisez votre design",editSub:"Modifiez et voyez les changements en temps réel",livePreview:"Aperçu en temps réel",emailOpt:"📧 Recevoir mon design par email",emailDesc:"Vous recevrez votre design en haute résolution en PDF et PNG.",contQ:"Continuer avec ce design →",qTitle:"Sélectionner la quantité",qSub:"Combien de cartes vous faut-il?",contS:"Continuer vers la livraison →",shTitle:"Informations de livraison",shSub:"Où livrer vos cartes?",sfn:"Nom complet",sad:"Adresse",sci:"Ville",sst:"Province",szp:"Code postal",sco:"Pays",contP:"Continuer vers le paiement →",payTitle:"Paiement",nameCard:"Nom sur la carte",cardN:"Numéro de carte",exp:"MM/AA",cvv:"CVV",secure:"Paiement 100% sécurisé SSL",placeO:"Passer la commande",confTitle:"Commande confirmée!",confSub:"Vos cartes sont en préparation.",summary:"Récapitulatif",oOrderId:"N° de commande",oClient:"Client",oQty:"Quantité",oShip:"Livrer à",oTotal:"Total",viewDb:"📊 Tableau de bord",newOrder:"Nouvelle commande",myAccountLabel:"Mon compte",myAccountTitle:"Mon Compte",myOrdersTitle:"Mes Commandes",noOrdersYet:"Vous n'avez pas encore de commande.",trackingLabel:"Suivi",pleaseLoginForAccount:"Connectez-vous pour voir votre compte et vos commandes.",viewMyAccount:"📊 Voir mon compte",osProcessing:"En traitement",osPrinting:"En impression",osShipped:"Expédiée",osDelivered:"Livrée",rApple:"Redirigé vers Apple Pay.",rGoogle:"Redirigé vers Google Pay.",rPaypal:"Redirigé vers PayPal.",emailDesign:"Design par email",cards:"Cartes",inds:"Construction,Plomberie,Nettoyage,Jardinage,Toiture,Technologie,Juridique,Médical,Immobilier,Restaurant,Beauté,Finance,Automobile,Photographie,Conseil,Arboriculture"},
-  vi:{tag:"AI · Thiết Kế · In Ấn",navHow:"Cách hoạt động",navEx:"Ví dụ",navPricing:"Bảng giá",navTest:"Đánh giá",navFaq:"FAQ",ctaSecondary:"Xem ví dụ",socialProof:"Hơn 15.000 danh thiếp đã in và khách hàng hài lòng",h1:"Danh thiếp của bạn,",h2:"được thiết kế bởi AI.",sub:"Nhập thông tin. AI tạo 3 mẫu độc đáo. In hàng nghìn tấm trong vài ngày.",cta:"Tạo danh thiếp →",ctaS:"Tạo danh thiếp",feat1:"Không đăng ký",feat2:"Thiết kế AI miễn phí",feat3:"Miễn phí vận chuyển",feat4:"Đảm bảo chất lượng",feat5:"Thanh toán an toàn",authSignupTitle:"Tạo tài khoản",authLoginTitle:"Đăng nhập",authSignupSub:"Tạo tài khoản để mua thiết kế AI và tiếp tục tạo danh thiếp.",authLoginSub:"Chào mừng trở lại",authEmail:"Email",authPassword:"Mật khẩu (tối thiểu 8 ký tự)",authSubmitSignup:"Tạo tài khoản",authSubmitLogin:"Đăng nhập",authSwitchToLogin:"Đã có tài khoản? Đăng nhập",authSwitchToSignup:"Chưa có tài khoản? Đăng ký",buyModalTitle:"Mua Thiết Kế AI",buyModalSub:"Chọn gói và tiếp tục tạo danh thiếp với AI",buyCta:"Mua",creditsLabel:"thiết kế khả dụng",designsWord:"thiết kế",personalizeTitle:"🎨 Tùy chỉnh (miễn phí)",personalizeSub:"Đổi phong cách ngay lập tức — không dùng AI, không tốn credit",rateLimitMsg:"Quá nhiều lần thử. Vui lòng đợi vài phút rồi thử lại.",noCreditMsg:"Bạn không còn thiết kế nào.",userLogout:"Đăng xuất",conceptWord:"Concept",chooseConcept:"Chọn concept này và tạo bản in cuối cùng",finalizing:"Đang tạo phiên bản cuối cùng sẵn sàng in...",editInfo:"Chỉnh sửa thông tin",regen3:"Tạo 3 concept mới",finalPickTitle:"Chọn đề xuất cuối cùng",finalPickSub:"3 đề xuất cuối cùng độ phân giải cao, mặt trước và mặt sau, được tạo trong một lần gọi AI duy nhất. Chọn mẫu bạn thích nhất.",proposalWord:"Đề xuất",backToProposals:"Quay lại các đề xuất",finalReadyTitle:"Thiết kế của bạn đã sẵn sàng",finalReadySub:"Mặt trước và mặt sau độ phân giải cao, sẵn sàng in.",downloadPdf:"Tải PDF",downloadPng:"Tải PNG",howBadge:"Quy Trình Đơn Giản",howTitle:"Cách thức",howTitleAccent:"hoạt động",howSub:"Hệ thống của chúng tôi kết hợp AI và chất lượng chuyên nghiệp.",howBig:"Từ ý tưởng đến in ấn trong 4 bước",s1t:"Mô tả doanh nghiệp",s1d:"Điền thông tin trong vòng 60 giây.",s2t:"AI thiết kế tất cả",s2d:"Mẫu thiết kế độc đáo mặt trước và sau.",s3t:"Chọn số lượng",s3d:"Từ 1.000 đến 50.000 tấm với giá cố định.",s4t:"Nhận tại nhà",s4d:"In màu chuyên nghiệp giao trong 5-7 ngày.",pBadge:"In Ấn Chuyên Nghiệp",pTitle:"Bảng giá",pTitleAccent:"danh thiếp",pSub:"In màu chuyên nghiệp trên giấy cao cấp. Màu sắc sống động, hoàn thiện chất lượng cao và miễn phí vận chuyển.",pf1t:"Chất lượng chuyên nghiệp",pf1d:"Thiết kế sẵn sàng in với độ phân giải cao.",pf2t:"Miễn phí vận chuyển",pf2d:"Giao khắp nước Mỹ không phụ phí.",pf3t:"In ấn cao cấp",pf3d:"Màu sắc sống động và độ bền cao.",pf4t:"Thanh toán an toàn",pf4d:"Xử lý bởi Stripe với mã hóa SSL.",tokBadge:"Hệ Thống Token",tokTitle:"Mô hình",tokTitleAccent:"token",tokSub:"Tạo thiết kế AI tuyệt vời bằng token. Mỗi hành động trên nền tảng đều tiêu tốn token.",tokHowTitle:"Token được sử dụng như thế nào?",tokUse1Label:"Tạo 1 thiết kế (3 đề xuất)",tokUse1Cost:"10 token",tokUse2Label:"Tạo thêm một thiết kế",tokUse2Cost:"10 token",tokUse3Label:"Tải tệp cuối cùng",tokUse3Cost:"5 token",tokPkgTitle:"Gói token",tokPopular:"Phổ Biến Nhất",tokPerToken:"mỗi token",tokFoot1:"Không đăng ký",tokFoot2:"Không hết hạn",tokFoot3:"Token của bạn không bao giờ hết hạn",tokFoot4:"Hỗ trợ thật khi bạn cần",tokBuyTitle:"Xác nhận đơn hàng",tokBuyBackToOptions:"← Quay lại các gói",tokBuySummary:"Tóm tắt gói",tokBuyComingSoon:"Thanh toán cho gói token sẽ sớm khả dụng. Chúng tôi sẽ gửi email khi bạn có thể hoàn tất giao dịch này.",tokBuyConfirmBtn:"Xác nhận và thanh toán",tokBuyBackBtn:"Về trang chủ",unit:"danh thiếp",perUnit:"USD · miễn phí vận chuyển",startNow:"Bắt đầu ngay →",galTitle:"Danh thiếp với Smart Print AI",galSub:"Mỗi thiết kế là độc đáo. 100% AI.",galCta:"Tạo của tôi →",testTitle:"Khách hàng nói gì",faqTitle:"Câu hỏi thường gặp",finalTitle:"Sẵn sàng in?",finalSub:"Thiết kế AI miễn phí. Chỉ trả khi xác nhận.",finalCta:"Tạo danh thiếp ngay →",privacy:"Quyền riêng tư",terms:"Điều khoản",contact:"Liên hệ",support:"Hỗ trợ",rights:"© 2025 SmartPrint AI",db:"Bảng điều khiển",dbSub:"Quản lý đơn hàng",tot:"Tổng đơn",proc:"Đang xử lý",del:"Đã giao",rev:"Doanh thu",rec:"Đơn hàng gần đây",newO:"+ Đơn mới",chart:"Đơn theo tháng",fTitle:"Thông Tin",fSub:"AI tạo thiết kế độc đáo trong vài giây",fn:"Họ và tên",fc:"Công ty",fp:"Điện thoại",fe:"Email",fw:"Website (tùy chọn)",fi:"Ngành nghề",fs:"Mô tả dịch vụ...",fl:"Tải logo (tùy chọn)",flOk:"Đã tải logo ✓",wantsEnglishLabel:"Bạn có muốn thiết kế bằng tiếng Anh không?",wantsEnglishHint:"Nội dung thiết kế của bạn (dịch vụ, khẩu hiệu) sẽ được tạo bằng tiếng Anh.",selInd:"Chọn ngành nghề",genBtn:"Tạo danh thiếp với AI",genTitle:"AI đang thiết kế...",scrollHint:"← Vuốt để xem ví dụ →",pvTitle:"Thiết Kế",pvSub:"3 thiết kế AI độc đáo. Chọn mẫu yêu thích.",front:"Mặt trước",back:"Mặt sau",regen:"↻ Tạo lại",selDes:"Chọn thiết kế này",editTitle:"✏️ Tùy chỉnh thiết kế",editSub:"Chỉnh sửa và xem thay đổi ngay",livePreview:"Xem trước",emailOpt:"📧 Nhận thiết kế qua email",emailDesc:"Nhận thiết kế độ phân giải cao PDF và PNG qua email.",contQ:"Tiếp tục với thiết kế này →",qTitle:"Chọn Số Lượng",qSub:"Bạn cần bao nhiêu tấm?",contS:"Tiếp tục vận chuyển →",shTitle:"Thông Tin Vận Chuyển",shSub:"Giao đến đâu?",sfn:"Họ và tên",sad:"Địa chỉ",sci:"Thành phố",sst:"Tỉnh",szp:"Mã bưu chính",sco:"Quốc gia",contP:"Tiếp tục thanh toán →",payTitle:"Thanh Toán",nameCard:"Tên trên thẻ",cardN:"Số thẻ",exp:"MM/YY",cvv:"CVV",secure:"Thanh toán 100% an toàn SSL",placeO:"Đặt hàng",confTitle:"Đã xác nhận!",confSub:"Danh thiếp đang được chuẩn bị.",summary:"Tóm tắt",oOrderId:"Mã đơn hàng",oClient:"Khách hàng",oQty:"Số lượng",oShip:"Giao đến",oTotal:"Tổng",viewDb:"📊 Bảng điều khiển",newOrder:"Đơn mới",myAccountLabel:"Tài khoản của tôi",myAccountTitle:"Tài Khoản Của Tôi",myOrdersTitle:"Đơn Hàng Của Tôi",noOrdersYet:"Bạn chưa có đơn hàng nào.",trackingLabel:"Theo dõi",pleaseLoginForAccount:"Đăng nhập để xem tài khoản và đơn hàng của bạn.",viewMyAccount:"📊 Xem tài khoản của tôi",osProcessing:"Đang xử lý",osPrinting:"Đang in",osShipped:"Đã giao vận chuyển",osDelivered:"Đã giao hàng",rApple:"Chuyển đến Apple Pay.",rGoogle:"Chuyển đến Google Pay.",rPaypal:"Chuyển đến PayPal.",emailDesign:"Thiết kế email",cards:"Tấm",inds:"Xây dựng,Plumbing,Dọn dẹp,Cảnh quan,Mái nhà,Công nghệ,Pháp lý,Y tế,Bất động sản,Nhà hàng,Làm đẹp,Tài chính,Ô tô,Nhiếp ảnh,Tư vấn,Cây xanh"},
-  zh:{tag:"人工智能 · 设计 · 专业印刷",navHow:"工作原理",navEx:"案例",navPricing:"价格",navTest:"评价",navFaq:"常见问题",ctaSecondary:"查看案例",socialProof:"已印刷超过15,000张名片，客户满意",h1:"您的名片，",h2:"由AI设计。",sub:"输入信息。AI创建3个独特设计。几天内印刷数千张。",cta:"创建我的名片 →",ctaS:"创建名片",feat1:"无需订阅",feat2:"AI设计免费",feat3:"包含运费",feat4:"质量保证",feat5:"安全支付",authSignupTitle:"创建账户",authLoginTitle:"登录",authSignupSub:"创建账户以购买AI设计，继续制作名片。",authLoginSub:"欢迎回来",authEmail:"邮箱",authPassword:"密码（至少8位）",authSubmitSignup:"创建账户",authSubmitLogin:"登录",authSwitchToLogin:"已有账户？登录",authSwitchToSignup:"没有账户？注册",buyModalTitle:"购买AI设计",buyModalSub:"选择套餐，继续用AI创建名片",buyCta:"购买",creditsLabel:"个可用设计",designsWord:"设计",personalizeTitle:"🎨 自定义（免费）",personalizeSub:"即时更改样式 — 不使用AI，不消耗额度",rateLimitMsg:"尝试次数过多，请稍等几分钟再试。",noCreditMsg:"您没有剩余设计额度了。",userLogout:"退出登录",conceptWord:"概念",chooseConcept:"选择此概念并生成最终版本",finalizing:"正在生成可打印的最终版本...",editInfo:"编辑信息",regen3:"生成3个新概念",finalPickTitle:"选择您的最终方案",finalPickSub:"3个高分辨率最终方案，正反面均已完成，一次AI调用生成。选择您最喜欢的一个。",proposalWord:"方案",backToProposals:"返回方案列表",finalReadyTitle:"您的设计已就绪",finalReadySub:"高分辨率正反面，可直接印刷。",downloadPdf:"下载PDF",downloadPng:"下载PNG",howBadge:"简单流程",howTitle:"如何",howTitleAccent:"运作",howSub:"我们的系统结合AI和专业质量。",howBig:"从想法到印刷，4个步骤",s1t:"描述您的业务",s1d:"60秒内填写您的信息。",s2t:"AI创建您的设计",s2d:"独特的正反面设计，最佳排版和颜色。",s3t:"选择数量",s3d:"1,000到50,000张，固定价格含运费。",s4t:"收到您的名片",s4d:"专业全彩印刷，5-7个工作日送达。",pBadge:"专业印刷",pTitle:"名片",pTitleAccent:"价格",pSub:"高级卡纸全彩专业印刷。色彩鲜艳，高品质工艺，含运费。",pf1t:"专业品质",pf1d:"高分辨率、可直接印刷的设计。",pf2t:"包含运费",pf2d:"美国境内配送不加收费用。",pf3t:"高级印刷",pf3d:"色彩鲜艳，经久耐用。",pf4t:"安全支付",pf4d:"由Stripe处理，SSL加密。",tokBadge:"代币系统",tokTitle:"代币",tokTitleAccent:"模式",tokSub:"使用代币生成惊艳的AI设计。平台上的每个操作都会消耗代币。",tokHowTitle:"代币如何使用？",tokUse1Label:"生成1个设计（3个方案）",tokUse1Cost:"10个代币",tokUse2Label:"生成额外设计",tokUse2Cost:"10个代币",tokUse3Label:"下载最终文件",tokUse3Cost:"5个代币",tokPkgTitle:"代币套餐",tokPopular:"最受欢迎",tokPerToken:"每代币",tokFoot1:"无需订阅",tokFoot2:"永不过期",tokFoot3:"代币永不失效",tokFoot4:"需要时提供真人支持",tokBuyTitle:"确认您的购买",tokBuyBackToOptions:"← 返回套餐",tokBuySummary:"套餐摘要",tokBuyComingSoon:"代币套餐的付款功能即将上线。一旦可以完成购买，我们会通过邮件通知您。",tokBuyConfirmBtn:"确认并付款",tokBuyBackBtn:"返回首页",unit:"张名片",perUnit:"USD · 含运费",startNow:"立即开始 →",galTitle:"使用Smart Print AI设计的名片",galSub:"每个设计都独一无二。100% AI生成。",galCta:"立即创建 →",testTitle:"客户评价",faqTitle:"常见问题",finalTitle:"准备好印刷了吗？",finalSub:"AI设计免费。确认时才付款。",finalCta:"立即创建我的名片 →",privacy:"隐私政策",terms:"条款",contact:"联系我们",support:"支持",rights:"© 2025 SmartPrint AI",db:"控制面板",dbSub:"订单管理",tot:"总订单",proc:"处理中",del:"已配送",rev:"月收入",rec:"最近订单",newO:"+ 新订单",chart:"每月订单",fTitle:"您的信息",fSub:"AI在几秒内创建独特设计",fn:"全名",fc:"公司",fp:"电话",fe:"邮箱",fw:"网站（可选）",fi:"行业",fs:"描述您的服务...",fl:"上传Logo（可选）",flOk:"Logo已上传 ✓",wantsEnglishLabel:"您希望设计使用英文吗？",wantsEnglishHint:"您的设计文字（服务、标语）将以英文生成。",selInd:"选择您的行业",genBtn:"用AI生成我的名片",genTitle:"AI正在设计...",scrollHint:"← 滑动查看示例 →",pvTitle:"您的设计",pvSub:"AI生成的3个独特设计。选择最喜欢的。",front:"正面",back:"背面",regen:"↻ 重新生成",selDes:"选择此设计",editTitle:"✏️ 自定义您的设计",editSub:"编辑并实时查看更改",livePreview:"实时预览",emailOpt:"📧 通过电子邮件接收设计",emailDesc:"您将以PDF和PNG格式收到高分辨率设计。",contQ:"继续使用此设计 →",qTitle:"选择数量",qSub:"您需要多少张名片？",contS:"继续配送 →",shTitle:"配送信息",shSub:"我们将名片寄往哪里？",sfn:"全名",sad:"街道地址",sci:"城市",sst:"州/省",szp:"邮政编码",sco:"国家",contP:"继续付款 →",payTitle:"付款",nameCard:"持卡人姓名",cardN:"卡号",exp:"月/年",cvv:"CVV",secure:"100%安全SSL加密",placeO:"下订单",confTitle:"订单已确认！",confSub:"您的名片正在准备中。",summary:"订单摘要",oOrderId:"订单号",oClient:"客户",oQty:"数量",oShip:"配送至",oTotal:"总计",viewDb:"📊 控制面板",newOrder:"新订单",myAccountLabel:"我的账户",myAccountTitle:"我的账户",myOrdersTitle:"我的订单",noOrdersYet:"您还没有订单。",trackingLabel:"物流跟踪",pleaseLoginForAccount:"登录以查看您的账户和订单。",viewMyAccount:"📊 查看我的账户",osProcessing:"处理中",osPrinting:"印刷中",osShipped:"已发货",osDelivered:"已送达",rApple:"将重定向到Apple Pay。",rGoogle:"将重定向到Google Pay。",rPaypal:"将重定向到PayPal。",emailDesign:"电子邮件设计",cards:"张",inds:"建筑,水管,清洁,园艺,屋顶,技术,法律,医疗,房地产,餐厅,美容,金融,汽车,摄影,咨询,树木服务"},
+  fr:{tag:"IA · Design · Impression Pro",navHow:"Comment ça marche",navEx:"Exemples",navPricing:"Tarifs",navTest:"Avis",navFaq:"FAQ",ctaSecondary:"Voir des exemples",socialProof:"Plus de 15 000 cartes imprimées et des clients ravis",h1:"Votre carte de visite,",h2:"conçue par l'IA.",sub:"Entrez vos infos. L'IA crée 3 designs uniques. Imprimez des milliers en jours.",cta:"Créer mes cartes →",ctaS:"Créer cartes",feat1:"Sans abonnement",feat2:"Design IA gratuit",feat3:"Livraison express",feat4:"Garantie qualité",feat5:"Paiement sécurisé",authSignupTitle:"Créez votre compte",authLoginTitle:"Connexion",authSignupSub:"Créez un compte pour acheter des designs IA et continuer à créer des cartes.",authLoginSub:"Content de vous revoir",authEmail:"Email",authPassword:"Mot de passe (min. 8 caractères)",signFirstName:"Prénom",signLastName:"Nom",signPhone:"Téléphone",signAddress:"Adresse",signInterior:"N° d'appartement (optionnel)",signCity:"Ville",signState:"État / Province",signPostal:"Code postal (optionnel)",authSubmitSignup:"Créer un compte",authSubmitLogin:"Se connecter",authSwitchToLogin:"Déjà un compte ? Connectez-vous",authSwitchToSignup:"Pas de compte ? Inscrivez-vous",authOrDivider:"ou continuer avec",authGoogleBtn:"Continuer avec Google",authAppleBtn:"Continuer avec Apple",buyModalTitle:"Acheter des Designs IA",buyModalSub:"Choisissez un pack et continuez à créer des cartes avec l'IA",buyCta:"Acheter",creditsLabel:"designs disponibles",designsWord:"designs",personalizeTitle:"🎨 Personnaliser (gratuit)",personalizeSub:"Changez le style instantanément — sans IA, sans crédit",rateLimitMsg:"Trop de tentatives. Attendez quelques minutes et réessayez.",noCreditMsg:"Il ne vous reste plus de designs.",userLogout:"Déconnexion",conceptWord:"Option",editInfo:"Modifier les informations",regen3:"Générer 3 nouveaux designs",regen3TokenCost:"3 tokens",finalReadyTitle:"Votre design est prêt",generatingFinal:"Génération de votre design final prêt à imprimer...",generatingFinalFailed:"Votre design final est en préparation — nous vous préviendrons dès qu'il sera prêt.",saveOrderTitle:"💾 Enregistrer cette commande",saveOrderDesc:"Créez un compte pour voir cette commande (et les suivantes) dans votre historique.",downloadPdf:"Télécharger le PDF",downloadPng:"Télécharger le PNG",howBadge:"Processus Simple",howTitle:"Comment ça",howTitleAccent:"marche",howSub:"Notre système combine IA et qualité professionnelle.",howBig:"De l'idée à l'impression en 4 étapes",s1t:"Décrivez votre entreprise",s1d:"Remplissez le formulaire en moins de 60 secondes.",s2t:"L'IA crée votre design",s2d:"Designs uniques recto-verso avec la meilleure typographie.",s3t:"Sélectionnez la quantité",s3d:"De 1 000 à 50 000 cartes avec livraison express.",s4t:"Recevez vos cartes",s4d:"Impression professionnelle livrée en 5-7 jours ouvrables.",pBadge:"Impression Professionnelle",pTitle:"Tarifs des",pTitleAccent:"cartes",pSub:"Impression professionnelle en couleur sur carton premium. Couleurs vives, finitions haut de gamme et livraison express.",pf1t:"Qualité professionnelle",pf1d:"Designs prêts à imprimer en haute résolution.",pf2t:"Livraison express",pf2d:"Livraison rapide et suivie partout aux États-Unis.",pf3t:"Impression premium",pf3d:"Couleurs vives et grande durabilité.",pf4t:"Paiement sécurisé",pf4d:"Traité par Stripe avec chiffrement SSL.",tokBadge:"Système de Tokens",tokTitle:"Modèle de",tokTitleAccent:"tokens",tokSub:"Générez des designs incroyables avec l'IA en utilisant des tokens. Chaque action sur la plateforme consomme des tokens.",tokHowTitle:"Comment utiliser les tokens ?",tokUse1Label:"Générer 1 design (3 propositions)",tokUse1Cost:"10 tokens",tokUse2Label:"Générer un design supplémentaire",tokUse2Cost:"10 tokens",tokUse3Label:"Télécharger les fichiers finaux",tokUse3Cost:"5 tokens",tokPkgTitle:"Packs de tokens",tokPopular:"Le Plus Populaire",tokPerToken:"par token",tokFoot1:"Sans abonnement",tokFoot2:"Sans expiration",tokFoot3:"Vos tokens n'expirent jamais",tokFoot4:"Support réel quand vous en avez besoin",tokBuyTitle:"Confirmez votre achat",tokBuyBackToOptions:"← Retour aux packs",tokBuySummary:"Résumé du pack",tokBuyComingSoon:"Le paiement des packs de tokens sera bientôt disponible. Nous vous enverrons un email dès que vous pourrez finaliser cet achat.",tokBuyConfirmBtn:"Confirmer et payer",tokBuyBackBtn:"Retour à l'accueil",unit:"cartes",perUnit:"USD · livraison express",shippingLabel:"Livraison",startNow:"Commencer →",galTitle:"Cartes conçues avec Smart Print AI",galSub:"Chaque design est unique. 100% IA.",galCta:"Créer le mien →",testTitle:"Ce que disent nos clients",faqTitle:"Questions fréquentes",finalTitle:"Prêt à imprimer?",finalSub:"Design IA gratuit. Payez à la confirmation.",finalCta:"Créer mes cartes →",privacy:"Confidentialité",terms:"Conditions",contact:"Contact",support:"Support",rights:"© 2025 SmartPrint AI",db:"Tableau de bord",dbSub:"Gestion des commandes",tot:"Commandes",proc:"En cours",del:"Livrées",rev:"Revenus",rec:"Commandes récentes",newO:"+ Nouvelle commande",chart:"Commandes par mois",fTitle:"Vos Informations",fSub:"L'IA crée des designs uniques en secondes",fn:"Nom complet",fc:"Entreprise",fp:"Téléphone",fe:"Email",fw:"Site web (optionnel)",fi:"Secteur",fs:"Décrivez vos services...",fl:"Télécharger logo (optionnel)",flOk:"Logo chargé ✓",wantsEnglishLabel:"Voulez-vous votre design en anglais ?",wantsEnglishHint:"Le texte de votre design (services, slogans) sera généré en anglais.",selInd:"Sélectionnez votre secteur",zoomHint:"Survolez l'image pour zoomer et voir le détail",generatingFinalWait:"Nous créons la copie exacte de votre design en qualité d'impression. Cela peut prendre quelques minutes — gardez cette page ouverte.",trackingNoticeTitle:"Nous vous tiendrons informé",trackingNoticeBody:"Nous vous avons envoyé un email avec votre numéro de commande et le total. Nous vous informerons par email du statut de votre commande et de votre numéro de suivi dès l'expédition.",finishBtn:"Terminer",workingTitle:"Un instant ! Nous préparons la version finale de votre design",workingMsgs:"Préparation de votre design...|Ajustement des couleurs et de la typographie...|Application du format d'impression...|Presque prêt...|Encore un peu, on y est presque...",genBtn:"Générer mes cartes avec l'IA",genTitle:"L'IA est en train de concevoir...",scrollHint:"← Faites défiler pour voir →",pvTitle:"Vos Designs",pvSub:"3 designs IA uniques. Choisissez votre préféré.",front:"Recto",back:"Verso",regen:"↻ Régénérer",selDes:"Sélectionner ce design",editTitle:"✏️ Personnalisez votre design",editSub:"Modifiez et voyez les changements en temps réel",livePreview:"Aperçu en temps réel",emailOpt:"📄 Télécharger votre design en PDF",emailDesc:"Vous recevrez votre design final haute résolution (PDF et PNG) par email, prêt à télécharger quand vous voulez.",contQ:"Continuer →",qTitle:"Sélectionner la quantité",qSub:"Combien de cartes vous faut-il?",contS:"Continuer vers la livraison →",shTitle:"Informations de livraison",shSub:"Où livrer vos cartes?",sfn:"Nom complet",sad:"Adresse",sci:"Ville",sst:"État",szp:"Code postal",sco:"Pays",selState:"Sélectionnez votre État",usOnlyNote:"Nous livrons actuellement uniquement aux États-Unis.",contP:"Continuer vers le paiement →",payTitle:"Paiement",stripeRedirectMsg:"En continuant, une fenêtre sécurisée Stripe s'ouvrira pour finaliser votre paiement.",secure:"Paiement 100% sécurisé SSL",placeO:"Passer la commande",confTitle:"Commande confirmée!",confSub:"Vos cartes sont en préparation.",summary:"Récapitulatif",oOrderId:"N° de commande",oClient:"Client",oQty:"Quantité",oShip:"Livrer à",oTotal:"Total",viewDb:"📊 Tableau de bord",newOrder:"Nouvelle commande",myAccountLabel:"Mon compte",myAccountTitle:"Mon Compte",myOrdersTitle:"Mes Commandes",noOrdersYet:"Vous n'avez pas encore de commande.",trackingLabel:"Suivi",pleaseLoginForAccount:"Connectez-vous pour voir votre compte et vos commandes.",viewMyAccount:"📊 Voir mon compte",osProcessing:"En traitement",osPrinting:"En impression",osShipped:"Expédiée",osDelivered:"Livrée",emailDesign:"Design par email",cards:"Cartes",inds:"Construction,Plomberie,Nettoyage,Jardinage,Toiture,Technologie,Juridique,Médical,Immobilier,Restaurant,Beauté,Finance,Automobile,Photographie,Conseil,Arboriculture"},
+  vi:{tag:"AI · Thiết Kế · In Ấn",navHow:"Cách hoạt động",navEx:"Ví dụ",navPricing:"Bảng giá",navTest:"Đánh giá",navFaq:"FAQ",ctaSecondary:"Xem ví dụ",socialProof:"Hơn 15.000 danh thiếp đã in và khách hàng hài lòng",h1:"Danh thiếp của bạn,",h2:"được thiết kế bởi AI.",sub:"Nhập thông tin. AI tạo 3 mẫu độc đáo. In hàng nghìn tấm trong vài ngày.",cta:"Tạo danh thiếp →",ctaS:"Tạo danh thiếp",feat1:"Không đăng ký",feat2:"Thiết kế AI miễn phí",feat3:"Vận chuyển nhanh",feat4:"Đảm bảo chất lượng",feat5:"Thanh toán an toàn",authSignupTitle:"Tạo tài khoản",authLoginTitle:"Đăng nhập",authSignupSub:"Tạo tài khoản để mua thiết kế AI và tiếp tục tạo danh thiếp.",authLoginSub:"Chào mừng trở lại",authEmail:"Email",authPassword:"Mật khẩu (tối thiểu 8 ký tự)",signFirstName:"Tên",signLastName:"Họ",signPhone:"Điện thoại",signAddress:"Địa chỉ",signInterior:"Số căn hộ (tùy chọn)",signCity:"Thành phố",signState:"Tỉnh/Bang",signPostal:"Mã bưu chính (tùy chọn)",authSubmitSignup:"Tạo tài khoản",authSubmitLogin:"Đăng nhập",authSwitchToLogin:"Đã có tài khoản? Đăng nhập",authSwitchToSignup:"Chưa có tài khoản? Đăng ký",authOrDivider:"hoặc tiếp tục với",authGoogleBtn:"Tiếp tục với Google",authAppleBtn:"Tiếp tục với Apple",buyModalTitle:"Mua Thiết Kế AI",buyModalSub:"Chọn gói và tiếp tục tạo danh thiếp với AI",buyCta:"Mua",creditsLabel:"thiết kế khả dụng",designsWord:"thiết kế",personalizeTitle:"🎨 Tùy chỉnh (miễn phí)",personalizeSub:"Đổi phong cách ngay lập tức — không dùng AI, không tốn credit",rateLimitMsg:"Quá nhiều lần thử. Vui lòng đợi vài phút rồi thử lại.",noCreditMsg:"Bạn không còn thiết kế nào.",userLogout:"Đăng xuất",conceptWord:"Tùy chọn",editInfo:"Chỉnh sửa thông tin",regen3:"Tạo 3 thiết kế mới",regen3TokenCost:"3 token",finalReadyTitle:"Thiết kế của bạn đã sẵn sàng",generatingFinal:"Đang tạo thiết kế cuối cùng sẵn sàng in...",generatingFinalFailed:"Thiết kế cuối cùng của bạn đang được chuẩn bị — chúng tôi sẽ báo khi sẵn sàng.",saveOrderTitle:"💾 Lưu đơn hàng này",saveOrderDesc:"Tạo tài khoản để xem đơn hàng này (và các đơn sau) trong lịch sử của bạn.",downloadPdf:"Tải PDF",downloadPng:"Tải PNG",howBadge:"Quy Trình Đơn Giản",howTitle:"Cách thức",howTitleAccent:"hoạt động",howSub:"Hệ thống của chúng tôi kết hợp AI và chất lượng chuyên nghiệp.",howBig:"Từ ý tưởng đến in ấn trong 4 bước",s1t:"Mô tả doanh nghiệp",s1d:"Điền thông tin trong vòng 60 giây.",s2t:"AI thiết kế tất cả",s2d:"Mẫu thiết kế độc đáo mặt trước và sau.",s3t:"Chọn số lượng",s3d:"Từ 1.000 đến 50.000 tấm với giá cố định.",s4t:"Nhận tại nhà",s4d:"In màu chuyên nghiệp giao trong 5-7 ngày.",pBadge:"In Ấn Chuyên Nghiệp",pTitle:"Bảng giá",pTitleAccent:"danh thiếp",pSub:"In màu chuyên nghiệp trên giấy cao cấp. Màu sắc sống động, hoàn thiện chất lượng cao và vận chuyển nhanh.",pf1t:"Chất lượng chuyên nghiệp",pf1d:"Thiết kế sẵn sàng in với độ phân giải cao.",pf2t:"Vận chuyển nhanh",pf2d:"Giao hàng nhanh và có theo dõi khắp nước Mỹ.",pf3t:"In ấn cao cấp",pf3d:"Màu sắc sống động và độ bền cao.",pf4t:"Thanh toán an toàn",pf4d:"Xử lý bởi Stripe với mã hóa SSL.",tokBadge:"Hệ Thống Token",tokTitle:"Mô hình",tokTitleAccent:"token",tokSub:"Tạo thiết kế AI tuyệt vời bằng token. Mỗi hành động trên nền tảng đều tiêu tốn token.",tokHowTitle:"Token được sử dụng như thế nào?",tokUse1Label:"Tạo 1 thiết kế (3 đề xuất)",tokUse1Cost:"10 token",tokUse2Label:"Tạo thêm một thiết kế",tokUse2Cost:"10 token",tokUse3Label:"Tải tệp cuối cùng",tokUse3Cost:"5 token",tokPkgTitle:"Gói token",tokPopular:"Phổ Biến Nhất",tokPerToken:"mỗi token",tokFoot1:"Không đăng ký",tokFoot2:"Không hết hạn",tokFoot3:"Token của bạn không bao giờ hết hạn",tokFoot4:"Hỗ trợ thật khi bạn cần",tokBuyTitle:"Xác nhận đơn hàng",tokBuyBackToOptions:"← Quay lại các gói",tokBuySummary:"Tóm tắt gói",tokBuyComingSoon:"Thanh toán cho gói token sẽ sớm khả dụng. Chúng tôi sẽ gửi email khi bạn có thể hoàn tất giao dịch này.",tokBuyConfirmBtn:"Xác nhận và thanh toán",tokBuyBackBtn:"Về trang chủ",unit:"danh thiếp",perUnit:"USD · vận chuyển nhanh",shippingLabel:"Vận chuyển",startNow:"Bắt đầu ngay →",galTitle:"Danh thiếp với Smart Print AI",galSub:"Mỗi thiết kế là độc đáo. 100% AI.",galCta:"Tạo của tôi →",testTitle:"Khách hàng nói gì",faqTitle:"Câu hỏi thường gặp",finalTitle:"Sẵn sàng in?",finalSub:"Thiết kế AI miễn phí. Chỉ trả khi xác nhận.",finalCta:"Tạo danh thiếp ngay →",privacy:"Quyền riêng tư",terms:"Điều khoản",contact:"Liên hệ",support:"Hỗ trợ",rights:"© 2025 SmartPrint AI",db:"Bảng điều khiển",dbSub:"Quản lý đơn hàng",tot:"Tổng đơn",proc:"Đang xử lý",del:"Đã giao",rev:"Doanh thu",rec:"Đơn hàng gần đây",newO:"+ Đơn mới",chart:"Đơn theo tháng",fTitle:"Thông Tin",fSub:"AI tạo thiết kế độc đáo trong vài giây",fn:"Họ và tên",fc:"Công ty",fp:"Điện thoại",fe:"Email",fw:"Website (tùy chọn)",fi:"Ngành nghề",fs:"Mô tả dịch vụ...",fl:"Tải logo (tùy chọn)",flOk:"Đã tải logo ✓",wantsEnglishLabel:"Bạn có muốn thiết kế bằng tiếng Anh không?",wantsEnglishHint:"Nội dung thiết kế của bạn (dịch vụ, khẩu hiệu) sẽ được tạo bằng tiếng Anh.",selInd:"Chọn ngành nghề",zoomHint:"Di chuột lên ảnh để phóng to và xem chi tiết",generatingFinalWait:"Chúng tôi đang tạo bản sao chính xác của thiết kế với chất lượng in. Có thể mất vài phút — vui lòng giữ trang này mở.",trackingNoticeTitle:"Chúng tôi sẽ thông báo cho bạn",trackingNoticeBody:"Chúng tôi đã gửi email kèm mã đơn hàng và tổng tiền. Chúng tôi sẽ email cho bạn trạng thái đơn hàng và mã vận đơn ngay khi giao hàng.",finishBtn:"Hoàn tất",workingTitle:"Chờ một chút! Chúng tôi đang tạo bản xem cuối cùng của thiết kế",workingMsgs:"Đang chuẩn bị thiết kế...|Đang tinh chỉnh màu sắc và kiểu chữ...|Đang áp dụng định dạng in...|Sắp xong rồi...|Thêm chút nữa thôi, gần xong rồi...",genBtn:"Tạo danh thiếp với AI",genTitle:"AI đang thiết kế...",scrollHint:"← Vuốt để xem ví dụ →",pvTitle:"Thiết Kế",pvSub:"3 thiết kế AI độc đáo. Chọn mẫu yêu thích.",front:"Mặt trước",back:"Mặt sau",regen:"↻ Tạo lại",selDes:"Chọn thiết kế này",editTitle:"✏️ Tùy chỉnh thiết kế",editSub:"Chỉnh sửa và xem thay đổi ngay",livePreview:"Xem trước",emailOpt:"📄 Tải thiết kế PDF của bạn",emailDesc:"Bạn sẽ nhận thiết kế cuối cùng độ phân giải cao (PDF và PNG) qua email, sẵn sàng tải xuống bất cứ lúc nào.",contQ:"Tiếp tục →",qTitle:"Chọn Số Lượng",qSub:"Bạn cần bao nhiêu tấm?",contS:"Tiếp tục vận chuyển →",shTitle:"Thông Tin Vận Chuyển",shSub:"Giao đến đâu?",sfn:"Họ và tên",sad:"Địa chỉ",sci:"Thành phố",sst:"Tiểu bang",szp:"Mã bưu chính",sco:"Quốc gia",selState:"Chọn tiểu bang",usOnlyNote:"Hiện tại chúng tôi chỉ giao hàng trong nước Mỹ.",contP:"Tiếp tục thanh toán →",payTitle:"Thanh Toán",stripeRedirectMsg:"Khi tiếp tục, một cửa sổ Stripe an toàn sẽ mở ra để hoàn tất thanh toán.",secure:"Thanh toán 100% an toàn SSL",placeO:"Đặt hàng",confTitle:"Đã xác nhận!",confSub:"Danh thiếp đang được chuẩn bị.",summary:"Tóm tắt",oOrderId:"Mã đơn hàng",oClient:"Khách hàng",oQty:"Số lượng",oShip:"Giao đến",oTotal:"Tổng",viewDb:"📊 Bảng điều khiển",newOrder:"Đơn mới",myAccountLabel:"Tài khoản của tôi",myAccountTitle:"Tài Khoản Của Tôi",myOrdersTitle:"Đơn Hàng Của Tôi",noOrdersYet:"Bạn chưa có đơn hàng nào.",trackingLabel:"Theo dõi",pleaseLoginForAccount:"Đăng nhập để xem tài khoản và đơn hàng của bạn.",viewMyAccount:"📊 Xem tài khoản của tôi",osProcessing:"Đang xử lý",osPrinting:"Đang in",osShipped:"Đã giao vận chuyển",osDelivered:"Đã giao hàng",emailDesign:"Thiết kế email",cards:"Tấm",inds:"Xây dựng,Plumbing,Dọn dẹp,Cảnh quan,Mái nhà,Công nghệ,Pháp lý,Y tế,Bất động sản,Nhà hàng,Làm đẹp,Tài chính,Ô tô,Nhiếp ảnh,Tư vấn,Cây xanh"},
+  zh:{tag:"人工智能 · 设计 · 专业印刷",navHow:"工作原理",navEx:"案例",navPricing:"价格",navTest:"评价",navFaq:"常见问题",ctaSecondary:"查看案例",socialProof:"已印刷超过15,000张名片，客户满意",h1:"您的名片，",h2:"由AI设计。",sub:"输入信息。AI创建3个独特设计。几天内印刷数千张。",cta:"创建我的名片 →",ctaS:"创建名片",feat1:"无需订阅",feat2:"AI设计免费",feat3:"快递配送",feat4:"质量保证",feat5:"安全支付",authSignupTitle:"创建账户",authLoginTitle:"登录",authSignupSub:"创建账户以购买AI设计，继续制作名片。",authLoginSub:"欢迎回来",authEmail:"邮箱",authPassword:"密码（至少8位）",signFirstName:"名字",signLastName:"姓氏",signPhone:"电话",signAddress:"地址",signInterior:"门牌/单元号（可选）",signCity:"城市",signState:"州/省",signPostal:"邮政编码（可选）",authSubmitSignup:"创建账户",authSubmitLogin:"登录",authSwitchToLogin:"已有账户？登录",authSwitchToSignup:"没有账户？注册",authOrDivider:"或继续使用",authGoogleBtn:"使用 Google 继续",authAppleBtn:"使用 Apple 继续",buyModalTitle:"购买AI设计",buyModalSub:"选择套餐，继续用AI创建名片",buyCta:"购买",creditsLabel:"个可用设计",designsWord:"设计",personalizeTitle:"🎨 自定义（免费）",personalizeSub:"即时更改样式 — 不使用AI，不消耗额度",rateLimitMsg:"尝试次数过多，请稍等几分钟再试。",noCreditMsg:"您没有剩余设计额度了。",userLogout:"退出登录",conceptWord:"选项",editInfo:"编辑信息",regen3:"生成3个新设计",regen3TokenCost:"3个代币",finalReadyTitle:"您的设计已就绪",generatingFinal:"正在生成可打印的最终设计...",generatingFinalFailed:"您的最终设计仍在准备中——完成后我们会通知您。",saveOrderTitle:"💾 保存此订单",saveOrderDesc:"创建账户以在您的历史记录中查看此订单（及以后的订单）。",downloadPdf:"下载PDF",downloadPng:"下载PNG",howBadge:"简单流程",howTitle:"如何",howTitleAccent:"运作",howSub:"我们的系统结合AI和专业质量。",howBig:"从想法到印刷，4个步骤",s1t:"描述您的业务",s1d:"60秒内填写您的信息。",s2t:"AI创建您的设计",s2d:"独特的正反面设计，最佳排版和颜色。",s3t:"选择数量",s3d:"1,000到50,000张，固定价格，支持快递配送。",s4t:"收到您的名片",s4d:"专业全彩印刷，5-7个工作日送达。",pBadge:"专业印刷",pTitle:"名片",pTitleAccent:"价格",pSub:"高级卡纸全彩专业印刷。色彩鲜艳，高品质工艺，支持快递配送。",pf1t:"专业品质",pf1d:"高分辨率、可直接印刷的设计。",pf2t:"快递配送",pf2d:"全美范围内快速、可追踪配送。",pf3t:"高级印刷",pf3d:"色彩鲜艳，经久耐用。",pf4t:"安全支付",pf4d:"由Stripe处理，SSL加密。",tokBadge:"代币系统",tokTitle:"代币",tokTitleAccent:"模式",tokSub:"使用代币生成惊艳的AI设计。平台上的每个操作都会消耗代币。",tokHowTitle:"代币如何使用？",tokUse1Label:"生成1个设计（3个方案）",tokUse1Cost:"10个代币",tokUse2Label:"生成额外设计",tokUse2Cost:"10个代币",tokUse3Label:"下载最终文件",tokUse3Cost:"5个代币",tokPkgTitle:"代币套餐",tokPopular:"最受欢迎",tokPerToken:"每代币",tokFoot1:"无需订阅",tokFoot2:"永不过期",tokFoot3:"代币永不失效",tokFoot4:"需要时提供真人支持",tokBuyTitle:"确认您的购买",tokBuyBackToOptions:"← 返回套餐",tokBuySummary:"套餐摘要",tokBuyComingSoon:"代币套餐的付款功能即将上线。一旦可以完成购买，我们会通过邮件通知您。",tokBuyConfirmBtn:"确认并付款",tokBuyBackBtn:"返回首页",unit:"张名片",perUnit:"USD · 快递配送",shippingLabel:"运费",startNow:"立即开始 →",galTitle:"使用Smart Print AI设计的名片",galSub:"每个设计都独一无二。100% AI生成。",galCta:"立即创建 →",testTitle:"客户评价",faqTitle:"常见问题",finalTitle:"准备好印刷了吗？",finalSub:"AI设计免费。确认时才付款。",finalCta:"立即创建我的名片 →",privacy:"隐私政策",terms:"条款",contact:"联系我们",support:"支持",rights:"© 2025 SmartPrint AI",db:"控制面板",dbSub:"订单管理",tot:"总订单",proc:"处理中",del:"已配送",rev:"月收入",rec:"最近订单",newO:"+ 新订单",chart:"每月订单",fTitle:"您的信息",fSub:"AI在几秒内创建独特设计",fn:"全名",fc:"公司",fp:"电话",fe:"邮箱",fw:"网站（可选）",fi:"行业",fs:"描述您的服务...",fl:"上传Logo（可选）",flOk:"Logo已上传 ✓",wantsEnglishLabel:"您希望设计使用英文吗？",wantsEnglishHint:"您的设计文字（服务、标语）将以英文生成。",selInd:"选择您的行业",zoomHint:"将鼠标移到图片上可放大查看细节",generatingFinalWait:"我们正在生成印刷质量的精确设计副本。可能需要几分钟——请勿关闭此页面。",trackingNoticeTitle:"我们会及时通知您",trackingNoticeBody:"我们已将订单号和总金额发送到您的邮箱。发货后会立即通过邮件告知您订单状态和物流单号。",finishBtn:"完成",workingTitle:"请稍候！我们正在生成您设计的最终效果",workingMsgs:"正在准备您的设计...|正在微调色彩与字体...|正在应用印刷格式...|快好了...|再等一下，马上就完成...",genBtn:"用AI生成我的名片",genTitle:"AI正在设计...",scrollHint:"← 滑动查看示例 →",pvTitle:"您的设计",pvSub:"AI生成的3个独特设计。选择最喜欢的。",front:"正面",back:"背面",regen:"↻ 重新生成",selDes:"选择此设计",editTitle:"✏️ 自定义您的设计",editSub:"编辑并实时查看更改",livePreview:"实时预览",emailOpt:"📄 下载您的PDF设计",emailDesc:"您将通过邮件收到高分辨率的最终设计（PDF和PNG），随时可下载。",contQ:"继续 →",qTitle:"选择数量",qSub:"您需要多少张名片？",contS:"继续配送 →",shTitle:"配送信息",shSub:"我们将名片寄往哪里？",sfn:"全名",sad:"街道地址",sci:"城市",sst:"州",szp:"邮政编码",sco:"国家",selState:"选择您的州",usOnlyNote:"目前我们仅配送至美国境内。",contP:"继续付款 →",payTitle:"付款",stripeRedirectMsg:"继续后将打开安全的 Stripe 窗口以完成付款。",secure:"100%安全SSL加密",placeO:"下订单",confTitle:"订单已确认！",confSub:"您的名片正在准备中。",summary:"订单摘要",oOrderId:"订单号",oClient:"客户",oQty:"数量",oShip:"配送至",oTotal:"总计",viewDb:"📊 控制面板",newOrder:"新订单",myAccountLabel:"我的账户",myAccountTitle:"我的账户",myOrdersTitle:"我的订单",noOrdersYet:"您还没有订单。",trackingLabel:"物流跟踪",pleaseLoginForAccount:"登录以查看您的账户和订单。",viewMyAccount:"📊 查看我的账户",osProcessing:"处理中",osPrinting:"印刷中",osShipped:"已发货",osDelivered:"已送达",emailDesign:"电子邮件设计",cards:"张",inds:"建筑,水管,清洁,园艺,屋顶,技术,法律,医疗,房地产,餐厅,美容,金融,汽车,摄影,咨询,树木服务"},
 };
 
 const PRICES: Record<string,number> = {"1,000":75,"2,000":145,"5,000":200,"10,000":350,"20,000":550,"50,000":950};
+// Flat shipping fee by quantity tier — shipping is no longer bundled into
+// the card price (see project memory 2026-08 for why: matches real
+// carrier cost scaling with box weight/count).
+const SHIPPING: Record<string,number> = {"1,000":15,"2,000":15,"5,000":20,"10,000":30,"20,000":60,"50,000":150};
+// Every shipment ships within the US — a plain <select> of the 50 states +
+// DC, no "Country" field needed anywhere in the app anymore.
+const US_STATES: [string,string][] = [
+  ["AL","Alabama"],["AK","Alaska"],["AZ","Arizona"],["AR","Arkansas"],["CA","California"],
+  ["CO","Colorado"],["CT","Connecticut"],["DE","Delaware"],["DC","District of Columbia"],
+  ["FL","Florida"],["GA","Georgia"],["HI","Hawaii"],["ID","Idaho"],["IL","Illinois"],
+  ["IN","Indiana"],["IA","Iowa"],["KS","Kansas"],["KY","Kentucky"],["LA","Louisiana"],
+  ["ME","Maine"],["MD","Maryland"],["MA","Massachusetts"],["MI","Michigan"],["MN","Minnesota"],
+  ["MS","Mississippi"],["MO","Missouri"],["MT","Montana"],["NE","Nebraska"],["NV","Nevada"],
+  ["NH","New Hampshire"],["NJ","New Jersey"],["NM","New Mexico"],["NY","New York"],
+  ["NC","North Carolina"],["ND","North Dakota"],["OH","Ohio"],["OK","Oklahoma"],["OR","Oregon"],
+  ["PA","Pennsylvania"],["RI","Rhode Island"],["SC","South Carolina"],["SD","South Dakota"],
+  ["TN","Tennessee"],["TX","Texas"],["UT","Utah"],["VT","Vermont"],["VA","Virginia"],
+  ["WA","Washington"],["WV","West Virginia"],["WI","Wisconsin"],["WY","Wyoming"],
+];
 
 // ── Token packages (informational pricing table — see 'Modelo de tokens') ──
 const TOKEN_PACKAGES: {tokens:number; price:number; perToken:string; popular?:boolean}[] = [
@@ -460,13 +491,6 @@ const FAQS: Record<Lang,{q:string;a:string}[]> = {
   ],
 };
 
-const ORDERS = [
-  {id:"SP-001",name:"Rudi Salazar",    biz:"Mobile Carwash", qty:"2,000",status:"Entregado",    date:"2025-01-01",total:79},
-  {id:"SP-002",name:"JEM Construction",biz:"JEM Const.",     qty:"5,000",status:"En camino",    date:"2025-01-08",total:149},
-  {id:"SP-003",name:"Elena Ruiz",      biz:"E&A Auto Glass", qty:"10,000",status:"Imprimiendo", date:"2025-01-10",total:229},
-  {id:"SP-004",name:"Valentin R.",     biz:"Tree Services",  qty:"1,000", status:"Diseñando",   date:"2025-01-12",total:49},
-];
-const SC: Record<string,string> = {"Entregado":"#22c55e","En camino":"#3b82f6","Imprimiendo":"#f59e0b","Diseñando":"#a855f7"};
 
 // ── Card Renderer ──────────────────────────────────────────────────────────
 const CardLogo: FC<{logoUrl:string|null;company:string;accent:string;sz?:number}> = ({logoUrl,company,accent,sz=34}) => logoUrl
@@ -636,11 +660,16 @@ export default function SmartPrintAI() {
   const [step,    setStep]    = useState<Step>("form");
   const [openFaq, setOpenFaq] = useState<number|null>(null);
   const [loadMsg, setLoadMsg] = useState("");
+  const [genProgress, setGenProgress] = useState(0);
   const [selQty,  setSelQty]  = useState<string|null>(null);
   const [langOpen,setLangOpen]= useState(false);
   const [isLoggedIn,setIsLoggedIn] = useState(false);
   const [adminUsers,setAdminUsers]   = useState([{user:"jair",pass:"SmartPrint2025"}]);
-  const [adminApiKey,setAdminApiKey] = useState("");
+  // Remembered locally (this browser only) so the operator doesn't have to
+  // retype it every visit — never sent anywhere except the x-admin-key
+  // header on admin API calls, and never baked into the JS bundle itself
+  // (that would expose it to every site visitor, not just the admin).
+  const [adminApiKey,setAdminApiKey] = useState(() => (typeof window!=="undefined" ? localStorage.getItem("smartprint_admin_key")||"" : ""));
   interface CostRow{user_id:string;email:string;designs_generated:number;total_cost_usd:number;total_revenue_usd:number;}
   const [costRows,setCostRows]       = useState<CostRow[]|null>(null);
   const [costTotals,setCostTotals]   = useState<{cost:number;revenue:number;designs:number}|null>(null);
@@ -658,6 +687,43 @@ export default function SmartPrintAI() {
     }
     setCostLoading(false);
   };
+  interface AdminOrderRow{
+    id:string;created_at:string;user_id:string|null;contact_email:string|null;
+    quantity:string;wants_email:boolean;unit_price_usd:number;total_usd:number;
+    ship_full_name:string;ship_address:string;ship_city:string|null;ship_state:string|null;
+    ship_zip:string|null;ship_country:string|null;payment_method:string;status:string;
+    paid:boolean;front_image_url:string|null;back_image_url:string|null;pdf_url:string|null;
+  }
+  const [adminOrders,setAdminOrders]     = useState<AdminOrderRow[]|null>(null);
+  const [adminOrdersLoading,setAdminOrdersLoading] = useState(false);
+  const [adminOrdersError,setAdminOrdersError]     = useState("");
+  // Which stat card is "active" — drives the filter applied to the real
+  // Pedidos list below. "process" = anything not yet delivered.
+  const [orderStatusFilter,setOrderStatusFilter] = useState<"all"|"process"|"delivered">("all");
+  const fetchAdminOrders = async () => {
+    setAdminOrdersLoading(true); setAdminOrdersError("");
+    try {
+      const res = await fetch("/api/admin/orders", { headers: { "x-admin-key": adminApiKey } });
+      const data = await res.json();
+      if(!res.ok){ setAdminOrdersError(data.error||"Error"); setAdminOrdersLoading(false); return; }
+      setAdminOrders(data.orders);
+    } catch {
+      setAdminOrdersError("Network error");
+    }
+    setAdminOrdersLoading(false);
+  };
+  // Persist the key locally as soon as it's set, and auto-load real data
+  // once when the dashboard is opened while a key is already remembered —
+  // so after the first time, the operator just clicks "Admin" and it's
+  // already there.
+  useEffect(() => {
+    if (adminApiKey) localStorage.setItem("smartprint_admin_key", adminApiKey);
+  }, [adminApiKey]);
+  useEffect(() => {
+    if (page==="dashboard" && isLoggedIn && adminApiKey && !adminOrders) {
+      (() => { fetchCosts(); fetchAdminOrders(); })();
+    }
+  }, [page, isLoggedIn]);
   const [showAddUser,setShowAddUser] = useState(false);
   const [newUser,setNewUser]         = useState("");
   const [newPass,setNewPass]         = useState("");
@@ -669,8 +735,7 @@ export default function SmartPrintAI() {
   const [orderLoading,setOrderLoading] = useState(false);
   const [useSameAsCard,setUseSameAsCard] = useState(false);
   const [info,    setInfo]    = useState<Info>({name:"",company:"",phone:"",email:"",website:"",services:"",industry:"",logoUrl:null,wantsEmail:false,specialInstructions:"",wantsEnglishDesign:false});
-  const [ship,    setShip]    = useState<Ship>({fullName:"",address:"",city:"",state:"",zip:"",country:""});
-  const [pay,     setPay]     = useState<Pay>({num:"",exp:"",cvv:"",name:"",method:"card"});
+  const [ship,    setShip]    = useState<Ship>({fullName:"",address:"",city:"",state:"",zip:"",country:"USA"});
   const logoRef = useRef<HTMLInputElement>(null);
   const langRef = useRef<HTMLDivElement>(null);
   const t = T[lang];
@@ -688,6 +753,7 @@ export default function SmartPrintAI() {
   const [authModal, setAuthModal] = useState<null|"signup"|"login">(null);
   const [authEmail, setAuthEmail] = useState("");
   const [authPasswordInput, setAuthPasswordInput] = useState("");
+  const [signupProfile, setSignupProfile] = useState<SignupProfile>({firstName:"",lastName:"",address:"",interiorNumber:"",city:"",state:"",postalCode:"",phone:""});
   const [authError, setAuthError] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
   const [buyModalOpen, setBuyModalOpen] = useState(false);
@@ -709,6 +775,7 @@ export default function SmartPrintAI() {
   // ── Mi Cuenta / order history ────────────────────────────────────────────
   const [myOrders, setMyOrders] = useState<CustomerOrder[]|null>(null);
   const [myOrdersLoading, setMyOrdersLoading] = useState(false);
+  const [myProfile, setMyProfile] = useState<MyProfile|null>(null);
   const [placingOrder, setPlacingOrder] = useState(false);
   const [lastOrderId, setLastOrderId] = useState<string|null>(null);
 
@@ -724,47 +791,119 @@ export default function SmartPrintAI() {
     setMyOrdersLoading(false);
   };
 
-  const goAccount = () => { setPage("account"); fetchMyOrders(); };
+  const fetchMyProfile = async () => {
+    try {
+      const res = await fetch("/api/profile");
+      const data = await res.json();
+      setMyProfile(res.ok ? data.profile : null);
+    } catch {
+      setMyProfile(null);
+    }
+  };
 
-  // Checkout still doesn't take a real charge (no Stripe wiring for print
-  // orders yet — see [[project_smartprint_landing_page_redesign]]), but
-  // placing an order now requires login and persists a real row so the
-  // customer can see it under "Mi Cuenta" instead of it vanishing on refresh.
+  const goAccount = () => { setPage("account"); fetchMyOrders(); fetchMyProfile(); };
+
+  // Loads the customer's saved profile as soon as they're logged in (not
+  // just when they visit "Mi Cuenta") so it's already available to prefill
+  // the shipping step below — covers both "was already logged in" and
+  // "just signed up mid-checkout via the confirm screen's save-order card."
+  useEffect(() => {
+    (async () => { if (authUser) await fetchMyProfile(); else setMyProfile(null); })();
+  }, [authUser]);
+
+  // Prefills shipping from the account's saved profile the first time the
+  // customer reaches this step, so a logged-in returning customer doesn't
+  // have to retype their address. Only fires while the fields are still
+  // blank — never overwrites something the customer already typed (e.g. a
+  // guest who fills shipping, then signs in, then somehow lands back here).
+  useEffect(() => {
+    (() => {
+      if (step === "shipping" && myProfile && !ship.fullName && !ship.address) {
+        setShip({
+          fullName: `${myProfile.first_name} ${myProfile.last_name}`.trim(),
+          address: myProfile.interior_number ? `${myProfile.address}, ${myProfile.interior_number}` : myProfile.address,
+          city: myProfile.city,
+          state: myProfile.state,
+          zip: myProfile.postal_code || "",
+          country: ship.country,
+        });
+      }
+    })();
+  }, [step, myProfile]);
+
+  // Checkout doesn't require an account — the business only gates on
+  // payment, never on signup (see project memory 2026-08-03). Fires when
+  // the customer commits to paying (step "payment"): creates the order row
+  // (unpaid) plus a real Stripe Checkout Session for the total, then
+  // redirects the browser to Stripe's hosted checkout page — this is a
+  // real external navigation, so no code after this line runs until (if)
+  // the customer comes back. The expensive real-design OpenAI call never
+  // happens here; it happens server-side in /api/orders/[id]/confirm-payment
+  // once Stripe is verified, after the redirect back (see the mount effect
+  // below) — an abandoned Stripe checkout never costs a real OpenAI call
+  // beyond the initial 3-option propose.
   const handlePlaceOrder = async () => {
-    if (!authUser) { setAuthModal("signup"); return; }
-    if (!selQty) return;
+    if (!selQty || selectedConceptIdx===null || !concepts) return;
     setPlacingOrder(true);
     try {
-      const res = await fetch("/api/orders", {
+      const res = await fetch("/api/stripe/order-checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           designId: currentDesignId,
-          frontImageUrl: selectedFinalIdx!==null && finalProposals ? finalProposals[selectedFinalIdx].frontImageUrl : null,
-          backImageUrl: selectedFinalIdx!==null && finalProposals ? finalProposals[selectedFinalIdx].backImageUrl : null,
-          pdfUrl: selectedFinalIdx!==null && finalProposals ? finalProposals[selectedFinalIdx].pdfUrl : null,
           quantity: selQty,
           wantsEmail: info.wantsEmail,
           unitPriceUsd: price,
           totalUsd: total,
+          email: info.email,
           shipping: ship,
-          paymentMethod: pay.method,
+          paymentMethod: "card",
+          concept: concepts[selectedConceptIdx],
+          conceptNumber: selectedConceptIdx + 1,
+          referenceImageUrl: comparisonImageRef,
+          info: {
+            name: info.name || "Professional",
+            company: info.company || "My Business",
+            industry: info.industry || "Professional Services",
+            services: info.services || "",
+            phone: info.phone || "",
+            email: info.email || "",
+            website: info.website || "",
+            specialInstructions: info.specialInstructions || "",
+            lang: lang === "en" ? "en" : "es",
+            forceEnglishDesign: info.wantsEnglishDesign,
+          },
         }),
       });
       const data = await res.json();
-      if (!res.ok) {
-        console.error("orders POST error:", data);
+      if (!res.ok || !data.url) {
+        console.error("order-checkout error:", data);
+        setBlockedNotice(data.error || "Error");
         setPlacingOrder(false);
         return;
       }
-      setLastOrderId(data.order.id);
-      setPlacingOrder(false);
-      setStep("confirm");
+      window.location.assign(data.url);
     } catch (e) {
       console.error("handlePlaceOrder error:", e);
       setPlacingOrder(false);
     }
   };
+
+  // Links a just-placed guest order to the account the customer creates
+  // right after checkout (confirm screen's optional "save this order"
+  // prompt) — fires once authUser transitions from null to set while
+  // there's a pending order to claim.
+  const orderClaimedRef = useRef(false);
+  useEffect(() => {
+    if (authUser && lastOrderId && !orderClaimedRef.current) {
+      orderClaimedRef.current = true;
+      fetch(`/api/orders/${lastOrderId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ claim: true }),
+      }).catch(()=>{});
+    }
+  }, [authUser, lastOrderId]);
 
   useEffect(()=>{
     FingerprintJS.load().then(fp=>fp.get()).then(r=>setFingerprint(r.visitorId)).catch(()=>{});
@@ -804,7 +943,13 @@ export default function SmartPrintAI() {
     try {
       const res = await fetch("/api/auth/signup", {
         method:"POST", headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({ email: authEmail, password: authPasswordInput, fingerprint }),
+        body: JSON.stringify({
+          email: authEmail, password: authPasswordInput, fingerprint,
+          firstName: signupProfile.firstName, lastName: signupProfile.lastName,
+          address: signupProfile.address, interiorNumber: signupProfile.interiorNumber,
+          city: signupProfile.city, state: signupProfile.state,
+          postalCode: signupProfile.postalCode, phone: signupProfile.phone,
+        }),
       });
       const data = await res.json();
       if(!res.ok){ setAuthError(data.error||"Error"); setAuthLoading(false); return; }
@@ -813,6 +958,7 @@ export default function SmartPrintAI() {
       const { error } = await supabase.auth.signInWithPassword({ email: authEmail, password: authPasswordInput });
       if(error){ setAuthError(error.message); setAuthLoading(false); return; }
       setAuthModal(null); setAuthEmail(""); setAuthPasswordInput(""); setAuthLoading(false);
+      setSignupProfile({firstName:"",lastName:"",address:"",interiorNumber:"",city:"",state:"",postalCode:"",phone:""});
     } catch {
       setAuthError("Network error"); setAuthLoading(false);
     }
@@ -825,6 +971,20 @@ export default function SmartPrintAI() {
     const { error } = await supabase.auth.signInWithPassword({ email: authEmail, password: authPasswordInput });
     if(error){ setAuthError(error.message); setAuthLoading(false); return; }
     setAuthModal(null); setAuthEmail(""); setAuthPasswordInput(""); setAuthLoading(false);
+  };
+
+  // Google/Apple sign-in redirect through Supabase Auth. Works purely
+  // client-side once the provider is enabled in the Supabase Dashboard
+  // (Google Cloud / Apple Developer credentials plugged in there) — no
+  // separate env var needed here, so this just surfaces whatever error
+  // Supabase returns (e.g. "provider is not enabled") via the same
+  // authError banner used for email/password.
+  const handleOAuth = async (provider:"google"|"apple") => {
+    setAuthError("");
+    const supabase = getSupabaseBrowserClient();
+    if(!supabase){ setAuthError("Auth not configured yet"); return; }
+    const { error } = await supabase.auth.signInWithOAuth({ provider, options:{ redirectTo: window.location.origin } });
+    if(error) setAuthError(error.message);
   };
 
   const handleUserLogout = async () => {
@@ -842,6 +1002,10 @@ export default function SmartPrintAI() {
       });
       const data = await res.json();
       if(data.url) { window.location.assign(data.url); return; }
+      // Friendly surfacing for the "not configured yet" / any other
+      // checkout failure — was silently swallowed before, leaving the
+      // user staring at a button that just stopped loading.
+      setBlockedNotice(data.error || "Error");
       setBuyLoading(null);
     } catch {
       setBuyLoading(null);
@@ -854,10 +1018,46 @@ export default function SmartPrintAI() {
     <>
       {authModal && (
         <div style={overlayStyle} onClick={()=>setAuthModal(null)}>
-          <div style={{...crd,width:360,position:"relative"}} onClick={e=>e.stopPropagation()}>
+          <div style={{...crd,width:authModal==="signup"?440:360,maxHeight:"88vh",overflowY:"auto" as const,position:"relative"}} onClick={e=>e.stopPropagation()}>
             <div style={{fontSize:18,fontWeight:800,color:NAVY,marginBottom:4}}>{authModal==="signup"?t.authSignupTitle:t.authLoginTitle}</div>
             <div style={{fontSize:12,color:MUTED,marginBottom:20}}>{authModal==="signup"?t.authSignupSub:t.authLoginSub}</div>
             {authError && <div style={{background:"rgba(220,38,38,0.08)",border:"1px solid rgba(220,38,38,0.25)",borderRadius:10,padding:"10px 14px",fontSize:12,color:"#DC2626",marginBottom:14}}>{authError}</div>}
+
+            {authModal==="signup" && (
+              <div style={{display:"grid",gap:12,marginBottom:12}}>
+                <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+                  <div><label style={lbl}>{t.signFirstName}</label><input style={inp} value={signupProfile.firstName} onChange={e=>updSignup("firstName",e.target.value)} placeholder={t.signFirstName}/></div>
+                  <div><label style={lbl}>{t.signLastName}</label><input style={inp} value={signupProfile.lastName} onChange={e=>updSignup("lastName",e.target.value)} placeholder={t.signLastName}/></div>
+                </div>
+                <div><label style={lbl}>{t.signPhone}</label><input type="tel" style={inp} value={signupProfile.phone} onChange={e=>updSignup("phone",e.target.value)} placeholder={t.signPhone}/></div>
+                <div style={{display:"grid",gridTemplateColumns:"2fr 1fr",gap:12}}>
+                  <div style={{position:"relative"}}>
+                    <label style={lbl}>{t.signAddress}</label>
+                    <input style={inp} value={signupProfile.address} onChange={e=>{updSignup("address",e.target.value);searchAddr(e.target.value,setSignupAddrSug);}} placeholder={t.signAddress} autoComplete="off"/>
+                    {signupAddrSug.length>0 && (
+                      <div style={{position:"absolute",top:"100%",left:0,right:0,zIndex:20,background:"#fff",border:`1px solid ${BORDER}`,borderRadius:10,marginTop:4,boxShadow:"0 8px 24px rgba(16,27,45,0.12)",maxHeight:180,overflowY:"auto" as const}}>
+                        {signupAddrSug.map((a,i)=>(
+                          <div key={i} onClick={()=>applySignupAddr(a)} style={{padding:"9px 12px",fontSize:12,color:SLATE,cursor:"pointer",borderBottom:i<signupAddrSug.length-1?`1px solid ${BORDER}`:"none"}}>{a.formattedAddress}</div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div><label style={lbl}>{t.signInterior}</label><input style={inp} value={signupProfile.interiorNumber} onChange={e=>updSignup("interiorNumber",e.target.value)} placeholder="—"/></div>
+                </div>
+                <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+                  <div><label style={lbl}>{t.signCity}</label><input style={inp} value={signupProfile.city} onChange={e=>updSignup("city",e.target.value)} placeholder={t.signCity}/></div>
+                  <div>
+                    <label style={lbl}>{t.signState}</label>
+                    <select style={{...inp}} value={signupProfile.state} onChange={e=>updSignup("state",e.target.value)}>
+                      <option value="">{t.selState}</option>
+                      {US_STATES.map(([code,name])=><option key={code} value={code}>{name}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <div><label style={lbl}>{t.signPostal}</label><input style={inp} value={signupProfile.postalCode} onChange={e=>updSignup("postalCode",e.target.value)} placeholder={t.signPostal}/></div>
+              </div>
+            )}
+
             <div style={{marginBottom:12}}>
               <label style={lbl}>{t.authEmail}</label>
               <input type="email" style={inp} value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="you@email.com"/>
@@ -866,9 +1066,24 @@ export default function SmartPrintAI() {
               <label style={lbl}>{t.authPassword}</label>
               <input type="password" style={inp} value={authPasswordInput} onChange={e=>setAuthPasswordInput(e.target.value)}/>
             </div>
-            <button className="btn-primary" disabled={authLoading||!authEmail||authPasswordInput.length<8} style={{...btnO,opacity:(authLoading||!authEmail||authPasswordInput.length<8)?0.5:1}} onClick={authModal==="signup"?handleSignup:handleLoginUser}>
+            <button className="btn-primary" disabled={authLoading||!authEmail||authPasswordInput.length<8||(authModal==="signup"&&(!signupProfile.firstName||!signupProfile.lastName||!signupProfile.address||!signupProfile.city||!signupProfile.state||!signupProfile.phone))} style={{...btnO,opacity:(authLoading||!authEmail||authPasswordInput.length<8||(authModal==="signup"&&(!signupProfile.firstName||!signupProfile.lastName||!signupProfile.address||!signupProfile.city||!signupProfile.state||!signupProfile.phone)))?0.5:1}} onClick={authModal==="signup"?handleSignup:handleLoginUser}>
               {authModal==="signup"?t.authSubmitSignup:t.authSubmitLogin}
             </button>
+            <div style={{display:"flex",alignItems:"center",gap:10,margin:"18px 0"}}>
+              <div style={{flex:1,height:1,background:BORDER}}/>
+              <span style={{fontSize:11,color:MUTED,whiteSpace:"nowrap" as const}}>{t.authOrDivider}</span>
+              <div style={{flex:1,height:1,background:BORDER}}/>
+            </div>
+            <div style={{display:"grid",gap:10}}>
+              <button onClick={()=>handleOAuth("google")} style={{display:"flex",alignItems:"center",justifyContent:"center",gap:10,padding:"11px 16px",borderRadius:12,border:`1.5px solid ${BORDER}`,background:"#FFFFFF",cursor:"pointer",fontSize:13,fontWeight:600,color:NAVY}}>
+                <svg width="16" height="16" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.9 29.3 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.1 8 3l6-6C34.5 5.5 29.6 3.5 24 3.5 12.7 3.5 3.5 12.7 3.5 24S12.7 44.5 24 44.5 44.5 35.3 44.5 24c0-1.2-.1-2.4-.3-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.6 15.9 18.9 13 24 13c3.1 0 5.8 1.1 8 3l6-6C34.5 5.5 29.6 3.5 24 3.5c-7.7 0-14.4 4.3-17.7 10.7z"/><path fill="#4CAF50" d="M24 44.5c5.5 0 10.4-1.9 14.1-5.1l-6.5-5.5c-2 1.5-4.7 2.6-7.6 2.6-5.3 0-9.7-3.1-11.3-7.5l-6.6 5C9.5 40.1 16.2 44.5 24 44.5z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.3-2.3 4.3-4.3 5.9l6.5 5.5c-.5.4 7-5.1 7-15.4 0-1.2-.1-2.4-.3-3.5z"/></svg>
+                {t.authGoogleBtn}
+              </button>
+              <button onClick={()=>handleOAuth("apple")} style={{display:"flex",alignItems:"center",justifyContent:"center",gap:10,padding:"11px 16px",borderRadius:12,border:"1.5px solid #000",background:"#000",cursor:"pointer",fontSize:13,fontWeight:600,color:"#fff"}}>
+                <svg width="15" height="15" viewBox="0 0 384 512" fill="#fff"><path d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z"/></svg>
+                {t.authAppleBtn}
+              </button>
+            </div>
             <div style={{textAlign:"center" as const,marginTop:14,fontSize:12,color:ORANGE_TXT,cursor:"pointer"}} onClick={()=>{setAuthModal(authModal==="signup"?"login":"signup"); setAuthError("");}}>
               {authModal==="signup"?t.authSwitchToLogin:t.authSwitchToSignup}
             </div>
@@ -930,9 +1145,30 @@ export default function SmartPrintAI() {
 
   const upd  = (k:keyof Info,    v:string|boolean|null) => setInfo(p=>({...p,[k]:v}));
   const updS = (k:keyof Ship,    v:string)              => setShip(p=>({...p,[k]:v}));
-  const updP = (k:keyof Pay,     v:string)              => setPay(p=>({...p,[k]:v}));
-  const price   = selQty ? PRICES[selQty] : 0;
-  const total   = price + (info.wantsEmail ? 5 : 0);
+  const updSignup = (k:keyof SignupProfile, v:string)   => setSignupProfile(p=>({...p,[k]:v}));
+
+  // US address autocomplete — debounced so we don't fire a request per
+  // keystroke. Separate suggestion lists for the shipping step and the
+  // signup modal since both have their own address field.
+  const [shipAddrSug, setShipAddrSug] = useState<AddressSuggestion[]>([]);
+  const [signupAddrSug, setSignupAddrSug] = useState<AddressSuggestion[]>([]);
+  const addrDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchAddr = (query:string, setter:(r:AddressSuggestion[])=>void) => {
+    if (addrDebounce.current) clearTimeout(addrDebounce.current);
+    addrDebounce.current = setTimeout(async () => setter(await addressAutocomplete(query)), 350);
+  };
+  const applyShipAddr = (a:AddressSuggestion) => {
+    setShip(p=>({...p,address:a.addressLabel,city:a.city||p.city,state:a.stateCode||p.state,zip:a.postalCode||p.zip}));
+    setShipAddrSug([]);
+  };
+  const applySignupAddr = (a:AddressSuggestion) => {
+    setSignupProfile(p=>({...p,address:a.addressLabel,city:a.city||p.city,state:a.stateCode||p.state,postalCode:a.postalCode||p.postalCode}));
+    setSignupAddrSug([]);
+  };
+
+  const price    = selQty ? PRICES[selQty] : 0;
+  const shipping = selQty ? (SHIPPING[selQty] ?? 0) : 0;
+  const total    = price + shipping + (info.wantsEmail ? 5 : 0);
 
   const goLanding = () => { setPage("landing"); setStep("form"); };
 
@@ -961,15 +1197,119 @@ export default function SmartPrintAI() {
   const [comparisonImage, setComparisonImage] = useState<string|null>(null);
   const [concepts, setConcepts] = useState<DesignConcept[]|null>(null);
   const [selectedConceptIdx, setSelectedConceptIdx] = useState<number|null>(null);
-  const [finalProposals, setFinalProposals] = useState<FinalProposal[]|null>(null);
-  const [selectedFinalIdx, setSelectedFinalIdx] = useState<number|null>(null);
+  const [finalDesign, setFinalDesign] = useState<FinalProposal|null>(null);
+  const [finalizingImage, setFinalizingImage] = useState(false);
   const [proposing, setProposing] = useState(false);
-  const [finalizing, setFinalizing] = useState(false);
+  // Rotating reassurance copy for the post-payment render wait — the real
+  // progress isn't observable (one OpenAI call, no streaming), so the honest
+  // thing to show is motion plus messages that acknowledge the wait.
+  const [workingMsgIdx, setWorkingMsgIdx] = useState(0);
+  // Storage URL of the 3-up comparison image, kept alongside the concepts so
+  // it can travel with the order and be handed to the post-payment render as
+  // the visual reference to copy exactly.
+  const [comparisonImageRef, setComparisonImageRef] = useState<string|null>(null);
+  // Magnifier origin, driven by the cursor so the 40% zoom goes where the
+  // customer is actually pointing rather than always to the middle.
+  const [zoomOrigin, setZoomOrigin] = useState("50% 50%");
+  const handleZoomMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setZoomOrigin(`${((e.clientX - r.left) / r.width) * 100}% ${((e.clientY - r.top) / r.height) * 100}%`);
+  };
 
   const resetConceptState = () => {
     setComparisonImage(null); setConcepts(null); setSelectedConceptIdx(null);
-    setFinalProposals(null); setSelectedFinalIdx(null);
+    setComparisonImageRef(null);
+    setFinalDesign(null); setFinalizingImage(false);
   };
+
+  // Runs once, on mount, to catch the return trip from a real Stripe
+  useEffect(() => {
+    // Wrapped so the reset isn't a direct child of the effect body — this
+    // project's ESLint config flags bare setState there (see
+    // [[project_smartprint_architecture]]).
+    if (!finalizingImage) { (() => setWorkingMsgIdx(0))(); return; }
+    const iv = setInterval(() => setWorkingMsgIdx(i => i + 1), 6000);
+    return () => clearInterval(iv);
+  }, [finalizingImage]);
+
+  // Checkout redirect (?order_id=...&session_id=... in the URL — see
+  // success_url in /api/stripe/order-checkout). All in-memory state from
+  // before the redirect is gone (it's a real cross-domain navigation), so
+  // this re-hydrates just enough local state (qty/shipping/wantsEmail) from
+  // the confirmed order to render the confirm screen correctly, then calls
+  // confirm-payment to verify the session with Stripe server-side and kick
+  // off the deferred final-design render.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const orderId = params.get("order_id");
+    const sessionId = params.get("session_id");
+    const cancelled = params.get("orderCancelled");
+    if (cancelled) {
+      window.history.replaceState({}, "", window.location.pathname);
+      return;
+    }
+    if (!orderId || !sessionId) return;
+    window.history.replaceState({}, "", window.location.pathname);
+    (async () => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const hydrate = (o: any) => {
+        setLastOrderId(o.id);
+        setSelQty(o.quantity);
+        setInfo(prev => ({
+          ...prev,
+          name: o.customer_info_snapshot?.name || o.ship_full_name || "",
+          email: prev.email || o.contact_email || "",
+          wantsEmail: o.wants_email,
+        }));
+        setShip({
+          fullName: o.ship_full_name || "",
+          address: o.ship_address || "",
+          city: o.ship_city || "",
+          state: o.ship_state || "",
+          zip: o.ship_zip || "",
+          country: o.ship_country || "USA",
+        });
+        if (o.front_image_url) {
+          setFinalDesign({ frontImageUrl: o.front_image_url, backImageUrl: o.back_image_url, pdfUrl: o.pdf_url });
+        }
+      };
+
+      setPage("app");
+      setFinalizingImage(true);
+
+      // Paint the confirmation screen first. confirm-payment below runs the
+      // real design render before it answers (~2 min), and waiting on it here
+      // used to leave the customer staring at the "Tu información" form —
+      // step is still its initial "form" until this resolves, because the
+      // Stripe round-trip wiped all in-memory state.
+      try {
+        const pre = await fetch(`/api/orders/${orderId}?session_id=${encodeURIComponent(sessionId)}`);
+        const preData = await pre.json();
+        if (pre.ok && preData.order) hydrate(preData.order);
+      } catch (e) {
+        console.error("order prefetch error:", e);
+      }
+      setStep("confirm");
+
+      try {
+        const res = await fetch(`/api/orders/${orderId}/confirm-payment`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId }),
+        });
+        const data = await res.json();
+        setFinalizingImage(false);
+        if (!res.ok || !data.order) {
+          console.error("confirm-payment error:", data);
+          return;
+        }
+        hydrate(data.order);
+      } catch (e) {
+        console.error("confirm-payment fetch error:", e);
+        setFinalizingImage(false);
+      }
+    })();
+  }, []);
 
   // ── Step 1: ask OpenAI for 3 distinct concepts (front+back) in one call ──
   const proposeDesigns = async () => {
@@ -986,6 +1326,15 @@ export default function SmartPrintAI() {
     let mi = 0;
     setLoadMsg(msgs[0]);
     const iv = setInterval(() => { mi = (mi + 1) % msgs.length; setLoadMsg(msgs[mi]); }, 4000);
+
+    // No real progress events from the OpenAI call (single request/response,
+    // no streaming) — simulate one instead: fast at first, then eases off
+    // and never quite reaches 100% on its own, so it never looks "done"
+    // before the real response actually arrives.
+    setGenProgress(0);
+    const progIv = setInterval(() => {
+      setGenProgress(p => p >= 92 ? 92 : p + (92 - p) * 0.045);
+    }, 200);
 
     try {
       setProposing(true);
@@ -1008,6 +1357,7 @@ export default function SmartPrintAI() {
         }),
       });
       clearInterval(iv);
+      clearInterval(progIv);
       if (res.status === 402) { handleBlocked("no_credit"); setProposing(false); setStep("form"); return; }
       if (res.status === 429) { handleBlocked("rate_limited"); setProposing(false); setStep("form"); return; }
       if (!res.ok) {
@@ -1018,55 +1368,18 @@ export default function SmartPrintAI() {
       }
       const data = await res.json();
       setComparisonImage(data.comparisonImageUrl);
+      setComparisonImageRef(data.comparisonImageRef ?? null);
       setConcepts(data.concepts);
       setProposing(false);
       refreshCredits();
+      setGenProgress(100);
       setStep("preview");
     } catch(e) {
       console.error("proposeDesigns error:", e);
       clearInterval(iv);
+      clearInterval(progIv);
       setProposing(false);
       setStep("form");
-    }
-  };
-
-  // ── Step 2: render 3 finished front+back proposals at print quality, in one call ──
-  const finalizeDesign = async () => {
-    if (selectedConceptIdx===null || !concepts || !currentDesignId) return;
-    setFinalizing(true);
-    try {
-      const res = await fetch("/api/design-engine/finalize", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          designId: currentDesignId,
-          concept: concepts[selectedConceptIdx],
-          info: {
-            name: info.name || "Professional",
-            company: info.company || "My Business",
-            industry: info.industry || "Professional Services",
-            services: info.services || "",
-            phone: info.phone || "",
-            email: info.email || "",
-            website: info.website || "",
-            specialInstructions: info.specialInstructions || "",
-            lang: lang === "en" ? "en" : "es",
-            forceEnglishDesign: info.wantsEnglishDesign,
-          },
-        }),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(()=>({}));
-        console.error("finalize error:", err);
-        setFinalizing(false);
-        return;
-      }
-      const data = await res.json();
-      setFinalProposals(data.proposals);
-      setFinalizing(false);
-    } catch(e) {
-      console.error("finalizeDesign error:", e);
-      setFinalizing(false);
     }
   };
 
@@ -1389,14 +1702,28 @@ export default function SmartPrintAI() {
             Cerrar sesión
           </button>
         </div>
+        {/* ── Admin API key — unlocks everything real on this page: the ── */}
+        {/* stat cards below, Costos & Ingresos, and the Pedidos list.   */}
+        <div style={{...crd,marginBottom:20,display:"flex",gap:10,alignItems:"center"}}>
+          <input type="password" style={{...inp,flex:1}} placeholder="Admin API key" value={adminApiKey} onChange={e=>setAdminApiKey(e.target.value)} onKeyDown={e=>e.key==="Enter"&&(fetchCosts(),fetchAdminOrders())}/>
+          <button className="btn-primary" style={{...btnO,width:"auto",padding:"12px 20px"}} onClick={()=>{fetchCosts();fetchAdminOrders();}} disabled={adminOrdersLoading||!adminApiKey}>{adminOrdersLoading?"…":"Ver datos reales"}</button>
+        </div>
+        {adminOrdersError && <div style={{background:"rgba(220,38,38,0.08)",border:"1px solid rgba(220,38,38,0.25)",borderRadius:10,padding:"10px 14px",fontSize:12,color:"#DC2626",marginBottom:20}}>{adminOrdersError}</div>}
+
         <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:16,marginBottom:28}}>
-          {[
-            {l:"Total orders",v:"247",pct:"+16%",c:"#E8590C",icon:<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#E8590C" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="12" y2="16"/></svg>},
-            {l:"In process",  v:"18",  pct:"+8%", c:"#f59e0b",icon:<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>},
-            {l:"Delivered",   v:"221", pct:"+22%",c:"#22c55e",icon:<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#22c55e" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><polyline points="12 22 12 12"/></svg>},
-            {l:"Monthly revenue",v:"$12,840",pct:"+18%",c:"#3b82f6",icon:<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><line x1="12" y1="6" x2="12" y2="8"/><line x1="12" y1="16" x2="12" y2="18"/></svg>},
-          ].map((s,i)=>(
-            <div key={i} style={{...crd,padding:"22px 20px",position:"relative",overflow:"hidden"}}>
+          {(()=>{
+            const orders = adminOrders || [];
+            const delivered = orders.filter(o=>o.status==="delivered").length;
+            const inProcess = orders.filter(o=>o.status!=="delivered").length;
+            const revenue = orders.filter(o=>o.paid).reduce((sum,o)=>sum+Number(o.total_usd),0);
+            return [
+              {key:"all" as const,      l:"Total orders",v:String(orders.length),c:"#E8590C",icon:<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#E8590C" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="12" y2="16"/></svg>},
+              {key:"process" as const, l:"In process",  v:String(inProcess),c:"#f59e0b",icon:<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>},
+              {key:"delivered" as const,l:"Delivered",   v:String(delivered),c:"#22c55e",icon:<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#22c55e" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><polyline points="12 22 12 12"/></svg>},
+              {key:null,                l:"Total revenue",v:`$${revenue.toFixed(2)}`,c:"#3b82f6",icon:<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><line x1="12" y1="6" x2="12" y2="8"/><line x1="12" y1="16" x2="12" y2="18"/></svg>},
+            ];
+          })().map((s,i)=>(
+            <div key={i} onClick={s.key?()=>setOrderStatusFilter(s.key as "all"|"process"|"delivered"):undefined} style={{...crd,padding:"22px 20px",position:"relative",overflow:"hidden",cursor:s.key?"pointer":"default",border:s.key&&orderStatusFilter===s.key?`1.5px solid ${s.c}`:crd.border,boxShadow:s.key&&orderStatusFilter===s.key?`0 0 0 3px ${s.c}22`:crd.boxShadow}}>
               {/* Dot indicator */}
               <div style={{position:"absolute",top:16,right:16,width:8,height:8,borderRadius:"50%",background:s.c,boxShadow:`0 0 12px ${s.c}66`}}/>
               {/* Icon circle */}
@@ -1406,16 +1733,12 @@ export default function SmartPrintAI() {
               {/* Number */}
               <div style={{fontSize:32,fontWeight:900,color:s.c,marginBottom:4}}>{s.v}</div>
               {/* Label */}
-              <div style={{fontSize:12,color:MUTED,marginBottom:16}}>{s.l}</div>
-              {/* Badge */}
-              <div style={{display:"inline-flex",alignItems:"center",gap:6,background:"#F5F7FA",borderRadius:8,padding:"6px 12px"}}>
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke={s.c} strokeWidth="2.5"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
-                <span style={{fontSize:12,fontWeight:700,color:s.c}}>{s.pct}</span>
-                <span style={{fontSize:11,color:MUTED}}>vs last month</span>
-              </div>
+              <div style={{fontSize:12,color:MUTED,marginBottom:s.key?0:16}}>{s.l}</div>
+              {s.key && <div style={{fontSize:10,color:s.c,fontWeight:700,marginTop:12}}>{orderStatusFilter===s.key?"● Filtro activo — ver abajo":"Click para filtrar ↓"}</div>}
             </div>
           ))}
         </div>
+        {!adminOrders && <div style={{fontSize:12,color:MUTED,marginTop:-16,marginBottom:28}}>Ingresa tu Admin API key arriba para ver números reales.</div>}
         {/* ── User Management ── */}
         <div style={{...crd,marginBottom:20}}>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:showAddUser?16:0}}>
@@ -1472,30 +1795,6 @@ export default function SmartPrintAI() {
           )}
         </div>
 
-        <div style={{...crd,padding:0,overflow:"hidden",marginBottom:20}}>
-          <div style={{padding:"16px 22px",borderBottom:`1px solid ${BORDER}`,display:"flex",alignItems:"center",justifyContent:"space-between"}}>
-            <div style={{fontSize:14,fontWeight:700,color:NAVY}}>{t.rec}</div>
-            <button onClick={()=>{setPage("app");setStep("form");}} className="btn-primary" style={{...btnO,width:"auto",padding:"7px 14px",fontSize:11,borderRadius:8}}>{t.newO}</button>
-          </div>
-          <div style={{overflowX:"auto"}}>
-            <table style={{width:"100%",borderCollapse:"collapse"}}>
-              <thead><tr style={{borderBottom:`1px solid ${BORDER}`}}>
-                {["ID","Cliente","Empresa","Cant.","Estado","Fecha","Total"].map(h=><th key={h} style={{padding:"10px 14px",textAlign:"left" as const,fontSize:9,color:MUTED,letterSpacing:1.5,textTransform:"uppercase" as const,fontWeight:600,whiteSpace:"nowrap" as const}}>{h}</th>)}
-              </tr></thead>
-              <tbody>{ORDERS.map((o,i)=>(
-                <tr key={i} style={{borderBottom:`1px solid ${BORDER}`}}>
-                  <td style={{padding:"12px 14px",fontSize:11,color:"#E8590C",fontWeight:700}}>{o.id}</td>
-                  <td style={{padding:"12px 14px",fontSize:12,color:NAVY}}>{o.name}</td>
-                  <td style={{padding:"12px 14px",fontSize:11,color:SLATE}}>{o.biz}</td>
-                  <td style={{padding:"12px 14px",fontSize:11,color:SLATE}}>{o.qty}</td>
-                  <td style={{padding:"12px 14px"}}><span style={{background:`${SC[o.status]||"#888"}18`,color:SC[o.status]||"#888",border:`1px solid ${SC[o.status]||"#888"}33`,borderRadius:20,padding:"3px 10px",fontSize:9,fontWeight:700}}>{o.status}</span></td>
-                  <td style={{padding:"12px 14px",fontSize:10,color:MUTED}}>{o.date}</td>
-                  <td style={{padding:"12px 14px",fontSize:12,fontWeight:700,color:"#E8590C"}}>${o.total}</td>
-                </tr>
-              ))}</tbody>
-            </table>
-          </div>
-        </div>
         <div style={{...crd}}>
           <div style={{fontSize:13,fontWeight:700,marginBottom:16,color:NAVY}}>{t.chart}</div>
           <div style={{display:"flex",alignItems:"flex-end",gap:6,height:80}}>
@@ -1507,11 +1806,8 @@ export default function SmartPrintAI() {
         {/* ── Costos & Ingresos (AI design credits) ── */}
         <div style={{...crd,marginTop:20}}>
           <div style={{fontSize:14,fontWeight:700,color:NAVY,marginBottom:4}}>💸 Costos & Ingresos — Diseños AI</div>
-          <div style={{fontSize:11,color:MUTED,marginBottom:14}}>Gasto real de OpenAI vs. ingresos de Stripe por usuario, para calibrar los precios de los paquetes.</div>
-          <div style={{display:"flex",gap:10,marginBottom:14}}>
-            <input type="password" style={{...inp}} placeholder="Admin API key" value={adminApiKey} onChange={e=>setAdminApiKey(e.target.value)} onKeyDown={e=>e.key==="Enter"&&fetchCosts()}/>
-            <button className="btn-primary" style={{...btnO,width:"auto",padding:"12px 20px"}} onClick={fetchCosts} disabled={costLoading||!adminApiKey}>{costLoading?"…":"Ver"}</button>
-          </div>
+          <div style={{fontSize:11,color:MUTED,marginBottom:14}}>Gasto real de OpenAI vs. ingresos de Stripe por usuario, para calibrar los precios de los paquetes. Usa la Admin API key de arriba.</div>
+          {costLoading && <div style={{fontSize:12,color:MUTED,marginBottom:14}}>Cargando…</div>}
           {costError && <div style={{background:"rgba(220,38,38,0.08)",border:"1px solid rgba(220,38,38,0.25)",borderRadius:10,padding:"10px 14px",fontSize:12,color:"#DC2626",marginBottom:14}}>{costError}</div>}
           {costTotals && (
             <div style={{display:"flex",gap:20,marginBottom:16,flexWrap:"wrap" as const}}>
@@ -1539,6 +1835,56 @@ export default function SmartPrintAI() {
             </div>
           )}
           {costRows && costRows.length===0 && <div style={{fontSize:12,color:MUTED}}>Sin datos todavía.</div>}
+        </div>
+
+        {/* ── Pedidos (full order detail + downloadable files) ── */}
+        <div style={{...crd,marginTop:20}}>
+          <div style={{fontSize:14,fontWeight:700,color:NAVY,marginBottom:4}}>📦 Pedidos</div>
+          <div style={{fontSize:11,color:MUTED,marginBottom:14}}>Toda la información de cada pedido — envío, pago y los archivos finales del diseño listos para descargar. Usa la misma Admin API key de arriba.</div>
+          {orderStatusFilter!=="all" && (
+            <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:14,fontSize:12,color:NAVY}}>
+              Filtrando: <strong>{orderStatusFilter==="delivered"?"Entregados":"En proceso"}</strong>
+              <span onClick={()=>setOrderStatusFilter("all")} style={{color:ORANGE_TXT,cursor:"pointer",fontWeight:700}}>✕ Ver todos</span>
+            </div>
+          )}
+          {adminOrdersError && <div style={{background:"rgba(220,38,38,0.08)",border:"1px solid rgba(220,38,38,0.25)",borderRadius:10,padding:"10px 14px",fontSize:12,color:"#DC2626",marginBottom:14}}>{adminOrdersError}</div>}
+          {adminOrdersLoading && <div style={{fontSize:12,color:MUTED}}>Cargando…</div>}
+          {adminOrders && adminOrders.length===0 && !adminOrdersLoading && <div style={{fontSize:12,color:MUTED}}>Sin pedidos todavía.</div>}
+          {adminOrders && adminOrders.length>0 && (()=>{
+            const filtered = adminOrders.filter(o=>orderStatusFilter==="all"?true:orderStatusFilter==="delivered"?o.status==="delivered":o.status!=="delivered");
+            if(filtered.length===0) return <div style={{fontSize:12,color:MUTED}}>Ningún pedido coincide con este filtro.</div>;
+            return (
+            <div style={{display:"flex",flexDirection:"column" as const,gap:12}}>
+              {filtered.map(o=>(
+                <div key={o.id} style={{border:`1px solid ${BORDER}`,borderRadius:12,padding:"14px 16px"}}>
+                  <div style={{display:"flex",justifyContent:"space-between",flexWrap:"wrap" as const,gap:8,marginBottom:10}}>
+                    <div>
+                      <div style={{fontSize:13,fontWeight:700,color:NAVY}}>{o.ship_full_name || o.contact_email || o.id.slice(0,8)}</div>
+                      <div style={{fontSize:10,color:MUTED}}>{o.id} · {new Date(o.created_at).toLocaleString()}</div>
+                    </div>
+                    <div style={{display:"flex",gap:8,alignItems:"center"}}>
+                      <span style={{fontSize:10,fontWeight:700,padding:"3px 9px",borderRadius:20,background:o.paid?"rgba(34,197,94,0.12)":"rgba(220,38,38,0.1)",color:o.paid?"#22c55e":"#DC2626"}}>{o.paid?"Pagado":"Pendiente"}</span>
+                      <span style={{fontSize:10,fontWeight:700,padding:"3px 9px",borderRadius:20,background:"rgba(23,42,72,0.08)",color:NAVY}}>{o.status}</span>
+                    </div>
+                  </div>
+                  <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:10,fontSize:12,color:SLATE,marginBottom:10}}>
+                    <div><div style={{fontSize:9,color:MUTED,textTransform:"uppercase" as const,letterSpacing:1}}>Contacto</div>{o.contact_email || "—"}</div>
+                    <div><div style={{fontSize:9,color:MUTED,textTransform:"uppercase" as const,letterSpacing:1}}>Envío</div>{[o.ship_address,o.ship_city,o.ship_state,o.ship_zip].filter(Boolean).join(", ") || "—"}</div>
+                    <div><div style={{fontSize:9,color:MUTED,textTransform:"uppercase" as const,letterSpacing:1}}>Cantidad</div>{o.quantity}</div>
+                    <div><div style={{fontSize:9,color:MUTED,textTransform:"uppercase" as const,letterSpacing:1}}>Total</div><span style={{color:"#22c55e",fontWeight:700}}>${Number(o.total_usd).toFixed(2)}</span></div>
+                    <div><div style={{fontSize:9,color:MUTED,textTransform:"uppercase" as const,letterSpacing:1}}>Pago</div>{o.payment_method}</div>
+                  </div>
+                  <div style={{display:"flex",gap:10,flexWrap:"wrap" as const}}>
+                    {o.front_image_url && <a href={o.front_image_url} target="_blank" rel="noreferrer" download={`${o.id.slice(0,8)}-front.png`} style={{fontSize:11,fontWeight:700,color:ORANGE_TXT,textDecoration:"underline"}}>Frente ↓</a>}
+                    {o.back_image_url && <a href={o.back_image_url} target="_blank" rel="noreferrer" download={`${o.id.slice(0,8)}-back.png`} style={{fontSize:11,fontWeight:700,color:ORANGE_TXT,textDecoration:"underline"}}>Reverso ↓</a>}
+                    {o.pdf_url && <a href={o.pdf_url} target="_blank" rel="noreferrer" download={`${o.id.slice(0,8)}-design.pdf`} style={{fontSize:11,fontWeight:700,color:ORANGE_TXT,textDecoration:"underline"}}>PDF ↓</a>}
+                    {!o.front_image_url && !o.back_image_url && !o.pdf_url && <span style={{fontSize:11,color:FAINT}}>Diseño aún no generado</span>}
+                  </div>
+                </div>
+              ))}
+            </div>
+            );
+          })()}
         </div>
       </div>
     </div>
@@ -1602,7 +1948,18 @@ export default function SmartPrintAI() {
           </div>
         ) : (
         <>
-        <p style={{color:MUTED,fontSize:13,marginBottom:28}}>{authUser.email}</p>
+        {myProfile ? (
+          <div style={{...crd,marginBottom:28}}>
+            <div style={{fontSize:16,fontWeight:800,color:NAVY,marginBottom:4}}>{myProfile.first_name} {myProfile.last_name}</div>
+            <div style={{fontSize:12,color:MUTED,marginBottom:10}}>{authUser.email}{myProfile.phone?` · ${myProfile.phone}`:""}</div>
+            <div style={{fontSize:12,color:SLATE,lineHeight:1.6}}>
+              {myProfile.address}{myProfile.interior_number?`, ${myProfile.interior_number}`:""}<br/>
+              {myProfile.city}, {myProfile.state}{myProfile.postal_code?` ${myProfile.postal_code}`:""}
+            </div>
+          </div>
+        ) : (
+          <p style={{color:MUTED,fontSize:13,marginBottom:28}}>{authUser.email}</p>
+        )}
 
         <div style={{fontSize:14,fontWeight:800,color:NAVY,marginBottom:14}}>{t.myOrdersTitle}</div>
 
@@ -1723,113 +2080,90 @@ export default function SmartPrintAI() {
         {step==="generating"&&(
           <div style={{textAlign:"center" as const,padding:"100px 20px"}}>
             <div style={{fontSize:56,animation:"spin 2s linear infinite",display:"inline-block",marginBottom:24,color:"#E8590C"}}>✦</div>
-            <h2 style={{fontSize:22,fontWeight:800,marginBottom:10,color:NAVY}}>{t.genTitle}</h2>
+            <h2 style={{fontSize:22,fontWeight:800,marginBottom:18,color:NAVY}}>{t.genTitle}</h2>
+            <div style={{maxWidth:360,margin:"0 auto 14px",height:8,borderRadius:20,background:"#E4E9F0",overflow:"hidden" as const}}>
+              <div style={{height:"100%",width:`${genProgress}%`,borderRadius:20,background:"linear-gradient(135deg,#E8590C,#F17B22)",transition:"width .25s ease-out"}}/>
+            </div>
             <p style={{color:"#E8590C",fontSize:13,letterSpacing:1}}>{loadMsg}</p>
           </div>
         )}
 
+        {/* Option picker — 3 concepts from one OpenAI call. Picking one only
+            remembers the choice (selectedConceptIdx); it does NOT trigger
+            the expensive real-design generation. That only happens after
+            payment — see handlePlaceOrder. */}
         {step==="preview"&&(
           <div>
-            {!finalProposals ? (
-              <>
-                <h2 style={{fontSize:24,fontWeight:900,marginBottom:4,color:NAVY}}>{t.pvTitle}</h2>
-                <p style={{color:MUTED,fontSize:13,marginBottom:20}}>{t.pvSub}</p>
+            <h2 style={{fontSize:24,fontWeight:900,marginBottom:4,color:NAVY}}>{t.pvTitle}</h2>
+            <p style={{color:MUTED,fontSize:13,marginBottom:20}}>{t.pvSub}</p>
 
-                {/* Comparison image — 3 concepts, front+back each, from one OpenAI call */}
-                <div style={{...crd,marginBottom:20,minHeight:200,display:"flex",alignItems:"center",justifyContent:"center",padding:12,overflow:"hidden"}}>
-                  {comparisonImage
-                    ? <img src={comparisonImage} alt="3 conceptos" style={{width:"100%",borderRadius:10,display:"block"}}/>
-                    : <div style={{textAlign:"center" as const,color:FAINT,padding:40}}><div style={{fontSize:40,marginBottom:10}}>🃏</div></div>}
-                </div>
+            {/* Comparison image — 3 options, front+back each, from one OpenAI
+                call. Hovering magnifies 40% toward the cursor so the customer
+                can read the small print before choosing. */}
+            <div style={{...crd,marginBottom:8,minHeight:200,display:"flex",alignItems:"center",justifyContent:"center",padding:12,overflow:"hidden"}}>
+              {comparisonImage
+                ? <div className="zoom-frame" style={{width:"100%",borderRadius:10}} onMouseMove={handleZoomMove} onMouseLeave={()=>setZoomOrigin("50% 50%")}>
+                    <img className="zoom-img" src={comparisonImage} alt="3 opciones" style={{width:"100%",borderRadius:10,display:"block",transformOrigin:zoomOrigin}}/>
+                  </div>
+                : <div style={{textAlign:"center" as const,color:FAINT,padding:40}}><div style={{fontSize:40,marginBottom:10}}>🃏</div></div>}
+            </div>
+            {comparisonImage && <div style={{fontSize:11,color:MUTED,marginBottom:16,textAlign:"center" as const}}>🔍 {t.zoomHint}</div>}
 
-                {/* Concept picker */}
-                <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:10,marginBottom:16}}>
-                  {(concepts||[]).map((c,i)=>(
-                    <button key={c.concepto} onClick={()=>setSelectedConceptIdx(i)} style={{
-                      textAlign:"left" as const,padding:"12px 14px",borderRadius:12,cursor:"pointer",
-                      background:selectedConceptIdx===i?"rgba(232,89,12,0.08)":"#FFFFFF",
-                      border:`2px solid ${selectedConceptIdx===i?"#E8590C":BORDER}`,
-                    }}>
-                      <div style={{display:"flex",gap:4,marginBottom:8}}>
-                        {c.colors.slice(0,4).map((col,ci)=><span key={ci} style={{width:14,height:14,borderRadius:"50%",background:col,border:"1px solid rgba(0,0,0,0.12)",flexShrink:0}}/>)}
-                      </div>
-                      <div style={{fontSize:12,fontWeight:800,color:NAVY}}>{t.conceptWord} {c.concepto}</div>
-                      <div style={{fontSize:11,color:MUTED}}>{c.style}</div>
-                    </button>
-                  ))}
-                </div>
-
-                <div style={{display:"flex",gap:8,marginBottom:14}}>
-                  <button onClick={()=>setStep("form")} className="btn-outline" style={{...btnOutline,width:"auto",padding:"9px 16px",fontSize:12}}>← {t.editInfo}</button>
-                  <button onClick={proposeDesigns} disabled={proposing} className="btn-outline" style={{...btnOutline,width:"auto",padding:"9px 16px",fontSize:12,opacity:proposing?0.5:1}}>↻ {t.regen3}</button>
-                </div>
-
-                <button onClick={finalizeDesign} disabled={selectedConceptIdx===null||finalizing} className="btn-primary" style={{...btnO,fontSize:14,padding:"15px",opacity:selectedConceptIdx===null?0.4:1}}>
-                  {finalizing ? t.finalizing : <><Sparkle/>{t.chooseConcept}</>}
+            {/* Option picker — clicking a card both records the choice and
+                moves the customer forward; the pick is kept in
+                selectedConceptIdx all the way to the post-payment render. */}
+            <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:10,marginBottom:16}}>
+              {(concepts||[]).map((c,i)=>(
+                <button key={c.concepto} onClick={()=>setSelectedConceptIdx(i)} style={{
+                  textAlign:"left" as const,padding:"12px 14px",borderRadius:12,cursor:"pointer",
+                  background:selectedConceptIdx===i?"rgba(232,89,12,0.08)":"#FFFFFF",
+                  border:`2px solid ${selectedConceptIdx===i?"#E8590C":BORDER}`,
+                }}>
+                  <div style={{display:"flex",gap:4,marginBottom:8}}>
+                    {c.colors.slice(0,4).map((col,ci)=><span key={ci} style={{width:14,height:14,borderRadius:"50%",background:col,border:"1px solid rgba(0,0,0,0.12)",flexShrink:0}}/>)}
+                  </div>
+                  <div style={{fontSize:12,fontWeight:800,color:NAVY}}>{t.conceptWord} {c.concepto}</div>
+                  <div style={{fontSize:11,color:MUTED}}>{c.style}</div>
+                  {selectedConceptIdx===i && <div style={{fontSize:10,fontWeight:800,color:ORANGE_TXT,marginTop:6}}>✓ {t.selDes}</div>}
                 </button>
-              </>
-            ) : selectedFinalIdx===null ? (
-              <>
-                <h2 style={{fontSize:24,fontWeight:900,marginBottom:4,color:NAVY}}>{t.finalPickTitle}</h2>
-                <p style={{color:MUTED,fontSize:13,marginBottom:20}}>{t.finalPickSub}</p>
+              ))}
+            </div>
 
-                {/* 3 finished proposals — front+back each, from one OpenAI call */}
-                <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:10,marginBottom:16}}>
-                  {finalProposals.map((p,i)=>(
-                    <button key={i} onClick={()=>setSelectedFinalIdx(i)} style={{
-                      textAlign:"left" as const,padding:10,borderRadius:12,cursor:"pointer",
-                      background:"#FFFFFF",border:`2px solid ${BORDER}`,
-                    }}>
-                      <div style={{display:"flex",gap:6,marginBottom:8}}>
-                        <img src={p.frontImageUrl} alt={`${t.proposalWord} ${i+1} ${t.front}`} style={{width:"50%",borderRadius:8,display:"block"}}/>
-                        <img src={p.backImageUrl} alt={`${t.proposalWord} ${i+1} ${t.back}`} style={{width:"50%",borderRadius:8,display:"block"}}/>
-                      </div>
-                      <div style={{fontSize:12,fontWeight:800,color:NAVY}}>{t.proposalWord} {i+1}</div>
-                    </button>
-                  ))}
-                </div>
-
-                <button onClick={()=>{setFinalProposals(null); setSelectedFinalIdx(null);}} className="btn-outline" style={{...btnOutline,width:"auto",padding:"9px 16px",fontSize:12}}>← {t.editInfo}</button>
-              </>
-            ) : (
-              <>
-                <h2 style={{fontSize:24,fontWeight:900,marginBottom:4,color:NAVY}}>{t.finalReadyTitle}</h2>
-                <p style={{color:MUTED,fontSize:13,marginBottom:20}}>{t.finalReadySub}</p>
-
-                <div style={{display:"flex",gap:14,flexWrap:"wrap" as const,marginBottom:20,justifyContent:"center"}}>
+            {/* $5 PDF add-on — surfaced as soon as an option is picked, so the
+                customer decides it while looking at the design rather than
+                mid-shipping-form. Feeds the total shown at payment. */}
+            {selectedConceptIdx!==null && (
+              <div style={{...crd,marginBottom:16}}>
+                <label style={{display:"flex",alignItems:"flex-start",gap:12,cursor:"pointer"}}>
+                  <input type="checkbox" checked={info.wantsEmail} onChange={e=>upd("wantsEmail",e.target.checked)} style={{width:18,height:18,accentColor:"#E8590C",cursor:"pointer",marginTop:2,flexShrink:0}}/>
                   <div>
-                    <div style={{fontSize:10,color:MUTED,textTransform:"uppercase" as const,letterSpacing:1,marginBottom:6,textAlign:"center" as const}}>{t.front}</div>
-                    <img src={finalProposals[selectedFinalIdx].frontImageUrl} alt="front" style={{width:300,borderRadius:14,boxShadow:"0 20px 44px rgba(16,34,64,0.22)",display:"block"}}/>
-                  </div>
-                  <div>
-                    <div style={{fontSize:10,color:MUTED,textTransform:"uppercase" as const,letterSpacing:1,marginBottom:6,textAlign:"center" as const}}>{t.back}</div>
-                    <img src={finalProposals[selectedFinalIdx].backImageUrl} alt="back" style={{width:300,borderRadius:14,boxShadow:"0 20px 44px rgba(16,34,64,0.22)",display:"block"}}/>
-                  </div>
-                </div>
-
-                <div style={{display:"flex",gap:10,marginBottom:16,flexWrap:"wrap" as const}}>
-                  <a href={finalProposals[selectedFinalIdx].pdfUrl} download="smartprint-design.pdf" className="btn-primary" style={{...btnO,width:"auto",padding:"11px 20px",fontSize:13,textDecoration:"none"}}>{t.downloadPdf}</a>
-                  <a href={finalProposals[selectedFinalIdx].frontImageUrl} download="smartprint-front.png" className="btn-outline" style={{...btnOutline,width:"auto",padding:"11px 20px",fontSize:13,textDecoration:"none"}}>{t.downloadPng}</a>
-                  <button onClick={()=>setSelectedFinalIdx(null)} className="btn-outline" style={{...btnOutline,width:"auto",padding:"11px 20px",fontSize:13}}>← {t.backToProposals}</button>
-                </div>
-
-                {/* Email option */}
-                <div style={{...crd,marginBottom:16}}>
-                  <label style={{display:"flex",alignItems:"flex-start",gap:12,cursor:"pointer"}}>
-                    <input type="checkbox" checked={info.wantsEmail} onChange={e=>upd("wantsEmail",e.target.checked)} style={{width:18,height:18,accentColor:"#E8590C",cursor:"pointer",marginTop:2,flexShrink:0}}/>
-                    <div>
-                      <div style={{fontSize:14,fontWeight:700,color:NAVY,marginBottom:4}}>
-                        {t.emailOpt}
-                        <span style={{marginLeft:10,background:"linear-gradient(135deg,#E8590C,#F17B22)",color:"#fff",fontSize:10,padding:"2px 10px",borderRadius:20,fontWeight:800}}>+ $5</span>
-                      </div>
-                      <div style={{fontSize:12,color:MUTED,lineHeight:1.6}}>{t.emailDesc}</div>
+                    <div style={{fontSize:14,fontWeight:700,color:NAVY,marginBottom:4}}>
+                      {t.emailOpt}
+                      <span style={{marginLeft:10,background:"linear-gradient(135deg,#E8590C,#F17B22)",color:"#fff",fontSize:10,padding:"2px 10px",borderRadius:20,fontWeight:800}}>+ $5</span>
                     </div>
-                  </label>
-                </div>
-
-                <button onClick={()=>setStep("qty")} className="btn-primary" style={{...btnO,fontSize:14,padding:"15px"}}>{t.contQ}</button>
-              </>
+                    <div style={{fontSize:12,color:MUTED,lineHeight:1.6}}>{t.emailDesc}</div>
+                  </div>
+                </label>
+              </div>
             )}
+
+            {/* Pretty "regenerate" button — advertised as token-priced;
+                under the hood it still spends a real design credit via
+                proposeDesigns()/guardAndConsume, since there's no real
+                token ledger yet (see project memory). */}
+            <button onClick={proposeDesigns} disabled={proposing} style={{
+              width:"100%",display:"flex",alignItems:"center",justifyContent:"center",gap:10,
+              background:"linear-gradient(135deg,#1D3049,#101B2D)",color:"#fff",border:"none",
+              borderRadius:14,padding:"14px 18px",fontSize:13,fontWeight:700,cursor:"pointer",
+              marginBottom:16,opacity:proposing?0.6:1,boxShadow:"0 10px 24px rgba(16,27,45,0.25)",
+            }}>
+              <span style={{display:"flex",alignItems:"center",gap:8}}>↻ {t.regen3}</span>
+              <span style={{background:"linear-gradient(135deg,#E8590C,#F17B22)",color:"#fff",fontSize:10,fontWeight:800,padding:"3px 10px",borderRadius:20}}>{t.regen3TokenCost}</span>
+            </button>
+
+            <button onClick={()=>setStep("qty")} disabled={selectedConceptIdx===null} className="btn-primary" style={{...btnO,fontSize:14,padding:"15px",opacity:selectedConceptIdx===null?0.4:1}}>
+              {t.contQ}
+            </button>
           </div>
         )}
 
@@ -1850,7 +2184,8 @@ export default function SmartPrintAI() {
             {selQty&&(
               <div style={{...crd,marginBottom:18}}>
                 <div style={{display:"flex",justifyContent:"space-between",fontSize:13,color:SLATE,marginBottom:6}}><span>{t.cards} ({selQty})</span><span>${price}</span></div>
-                {info.wantsEmail&&<div style={{display:"flex",justifyContent:"space-between",fontSize:13,color:SLATE,marginBottom:8,paddingBottom:8,borderBottom:`1px solid ${BORDER}`}}><span>📧 {t.emailDesign}</span><span style={{color:"#E8590C"}}>+ $5</span></div>}
+                <div style={{display:"flex",justifyContent:"space-between",fontSize:13,color:SLATE,marginBottom:6}}><span>🚚 {t.shippingLabel}</span><span>${shipping}</span></div>
+                {info.wantsEmail&&<div style={{display:"flex",justifyContent:"space-between",fontSize:13,color:SLATE,marginBottom:8,paddingBottom:8,borderBottom:`1px solid ${BORDER}`}}><span>📄 {t.emailDesign}</span><span style={{color:"#E8590C"}}>+ $5</span></div>}
                 <div style={{display:"flex",justifyContent:"space-between",fontSize:17,fontWeight:900,color:NAVY}}><span>Total</span><span style={{background:"linear-gradient(135deg,#E8590C,#F17B22)",WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent"}}>${total} USD</span></div>
               </div>
             )}
@@ -1896,9 +2231,35 @@ export default function SmartPrintAI() {
             </div>
 
             <div style={{display:"grid",gap:12}}>
-              {([["fullName",t.sfn],["address",t.sad],["city",t.sci],["state",t.sst],["zip",t.szp],["country",t.sco]] as [keyof Ship,string][]).map(([k,l])=>(
+              {([["fullName",t.sfn]] as [keyof Ship,string][]).map(([k,l])=>(
                 <div key={k as string}><label style={lbl}>{l}</label><input style={inp} value={ship[k]} onChange={e=>updS(k,e.target.value)} placeholder={l}/></div>
               ))}
+              <div style={{position:"relative"}}>
+                <label style={lbl}>{t.sad}</label>
+                <input style={inp} value={ship.address} onChange={e=>{updS("address",e.target.value);searchAddr(e.target.value,setShipAddrSug);}} placeholder={t.sad} autoComplete="off"/>
+                {shipAddrSug.length>0 && (
+                  <div style={{position:"absolute",top:"100%",left:0,right:0,zIndex:20,background:"#fff",border:`1px solid ${BORDER}`,borderRadius:10,marginTop:4,boxShadow:"0 8px 24px rgba(16,27,45,0.12)",maxHeight:180,overflowY:"auto" as const}}>
+                    {shipAddrSug.map((a,i)=>(
+                      <div key={i} onClick={()=>applyShipAddr(a)} style={{padding:"9px 12px",fontSize:12,color:SLATE,cursor:"pointer",borderBottom:i<shipAddrSug.length-1?`1px solid ${BORDER}`:"none"}}>{a.formattedAddress}</div>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {([["city",t.sci]] as [keyof Ship,string][]).map(([k,l])=>(
+                <div key={k as string}><label style={lbl}>{l}</label><input style={inp} value={ship[k]} onChange={e=>updS(k,e.target.value)} placeholder={l}/></div>
+              ))}
+              <div style={{display:"grid",gridTemplateColumns:"2fr 1fr",gap:12}}>
+                <div>
+                  <label style={lbl}>{t.sst}</label>
+                  <select style={{...inp}} value={ship.state} onChange={e=>updS("state",e.target.value)}>
+                    <option value="">{t.selState}</option>
+                    {US_STATES.map(([code,name])=><option key={code} value={code}>{name}</option>)}
+                  </select>
+                </div>
+                <div><label style={lbl}>{t.szp}</label><input style={inp} value={ship.zip} onChange={e=>updS("zip",e.target.value)} placeholder={t.szp}/></div>
+              </div>
+              <div style={{fontSize:12,color:MUTED,display:"flex",alignItems:"center",gap:6}}>🇺🇸 {t.usOnlyNote}</div>
+
               <button className="btn-primary" style={{...btnO,marginTop:6,opacity:(!ship.fullName||!ship.address)?.4:1}} disabled={!ship.fullName||!ship.address} onClick={()=>setStep("payment")}>{t.contP}</button>
             </div>
           </div>
@@ -1909,25 +2270,14 @@ export default function SmartPrintAI() {
             <h2 style={{fontSize:24,fontWeight:900,marginBottom:14,color:NAVY}}>{t.payTitle}</h2>
             <div style={{...crd,marginBottom:18}}>
               <div style={{display:"flex",justifyContent:"space-between",fontSize:13,color:SLATE,marginBottom:6}}><span>{t.cards} ({selQty})</span><span>${price}</span></div>
-              {info.wantsEmail&&<div style={{display:"flex",justifyContent:"space-between",fontSize:13,color:SLATE,marginBottom:8,paddingBottom:8,borderBottom:`1px solid ${BORDER}`}}><span>📧 {t.emailDesign}</span><span style={{color:"#E8590C"}}>+ $5</span></div>}
+              <div style={{display:"flex",justifyContent:"space-between",fontSize:13,color:SLATE,marginBottom:6}}><span>🚚 {t.shippingLabel}</span><span>${shipping}</span></div>
+              {info.wantsEmail&&<div style={{display:"flex",justifyContent:"space-between",fontSize:13,color:SLATE,marginBottom:8,paddingBottom:8,borderBottom:`1px solid ${BORDER}`}}><span>📄 {t.emailDesign}</span><span style={{color:"#E8590C"}}>+ $5</span></div>}
               <div style={{display:"flex",justifyContent:"space-between",fontSize:17,fontWeight:900,color:NAVY}}><span>Total</span><span style={{background:"linear-gradient(135deg,#E8590C,#F17B22)",WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent"}}>${total} USD</span></div>
             </div>
-            <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:8,marginBottom:18}}>
-              {([["card","💳"],["apple","🍎"],["google","G"],["paypal","P"]] as [PayM,string][]).map(([m,ic])=>(
-                <button key={m} onClick={()=>updP("method",m)} style={{background:pay.method===m?"rgba(232,89,12,0.10)":"#FFFFFF",border:`1px solid ${pay.method===m?"#E8590C":BORDER}`,borderRadius:10,padding:"12px 6px",fontSize:18,cursor:"pointer",transition:"all .2s",boxShadow:pay.method===m?"0 4px 14px rgba(232,89,12,0.18)":"none"}}>{ic}</button>
-              ))}
+            <div style={{...crd,textAlign:"center" as const,padding:28,marginBottom:14}}>
+              <div style={{fontSize:32,marginBottom:10}}>🔒</div>
+              <div style={{fontSize:13,color:SLATE,lineHeight:1.7}}>{t.stripeRedirectMsg}</div>
             </div>
-            {pay.method==="card"&&(
-              <div style={{display:"grid",gap:12}}>
-                <div><label style={lbl}>{t.nameCard}</label><input style={inp} value={pay.name} onChange={e=>updP("name",e.target.value)} placeholder="John Smith"/></div>
-                <div><label style={lbl}>{t.cardN}</label><input style={inp} value={pay.num} onChange={e=>updP("num",e.target.value)} placeholder="4242 4242 4242 4242" maxLength={19}/></div>
-                <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
-                  <div><label style={lbl}>{t.exp}</label><input style={inp} value={pay.exp} onChange={e=>updP("exp",e.target.value)} placeholder={t.exp} maxLength={5}/></div>
-                  <div><label style={lbl}>{t.cvv}</label><input style={inp} value={pay.cvv} onChange={e=>updP("cvv",e.target.value)} placeholder="123" maxLength={4}/></div>
-                </div>
-              </div>
-            )}
-            {pay.method!=="card"&&<div style={{...crd,textAlign:"center" as const,color:SLATE,fontSize:13,padding:36}}>{pay.method==="apple"?t.rApple:pay.method==="google"?t.rGoogle:t.rPaypal}</div>}
             <div style={{display:"flex",gap:8,alignItems:"center",color:FAINT,fontSize:11,margin:"14px 0"}}><span style={{color:"#E8590C"}}>🔒</span><span>{t.secure}</span></div>
             <button className="btn-primary" style={{...btnO,fontSize:15,padding:"16px",opacity:placingOrder?0.6:1}} disabled={placingOrder} onClick={handlePlaceOrder}>💳 {placingOrder ? "…" : `${t.placeO} — $${total} USD`}</button>
           </div>
@@ -1935,7 +2285,7 @@ export default function SmartPrintAI() {
 
         {step==="confirm"&&(
           <div style={{textAlign:"center" as const,padding:"60px 20px"}}>
-            <div style={{fontSize:68,marginBottom:18}}>🎉</div>
+            <img src="/order-confirmed-icon.png" alt="" style={{width:84,height:84,borderRadius:"50%",marginBottom:18,display:"inline-block"}}/>
             <h2 style={{fontSize:28,fontWeight:900,marginBottom:10,color:NAVY}}>{t.confTitle}</h2>
             <p style={{color:SLATE,fontSize:14,lineHeight:1.8,maxWidth:400,margin:"0 auto 28px"}}>{t.confSub}</p>
             <div style={{...crd,textAlign:"left" as const,marginBottom:24}}>
@@ -1945,12 +2295,94 @@ export default function SmartPrintAI() {
               ))}
               <div style={{display:"flex",justifyContent:"space-between",fontSize:17,fontWeight:900,marginTop:4,color:NAVY}}><span>{t.oTotal}</span><span style={{background:"linear-gradient(135deg,#E8590C,#F17B22)",WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent"}}>${total} USD</span></div>
             </div>
-            <div style={{display:"flex",gap:10,justifyContent:"center",flexWrap:"wrap" as const}}>
+
+            {/* Real final render — happens server-side in
+                /api/orders/[id]/confirm-payment right after Stripe payment
+                is verified (see the mount effect above). The order is
+                already confirmed either way; this is just the design
+                catching up. */}
+            <div style={{...crd,textAlign:"left" as const,marginBottom:24}}>
+              {finalizingImage ? (
+                <div style={{textAlign:"center" as const,padding:"26px 10px",background:"linear-gradient(135deg,rgba(232,89,12,0.06),rgba(241,123,34,0.03))",borderRadius:14,border:"1px solid rgba(232,89,12,0.18)"}}>
+                  {/* Two meshing gears — the "we're working on it" cue. */}
+                  <svg width="96" height="72" viewBox="0 0 96 72" style={{marginBottom:14}} aria-hidden="true">
+                    <g className="gear-cw" style={{transformOrigin:"34px 34px"}}>
+                      <path d="M34 14a20 20 0 0 1 6.5 1.1l2.4-5.6 5.5 2.3-2.4 5.6a20 20 0 0 1 4.6 4.6l5.6-2.4 2.3 5.5-5.6 2.4A20 20 0 0 1 54 34a20 20 0 0 1-1.1 6.5l5.6 2.4-2.3 5.5-5.6-2.4a20 20 0 0 1-4.6 4.6l2.4 5.6-5.5 2.3-2.4-5.6A20 20 0 0 1 34 54a20 20 0 0 1-6.5-1.1l-2.4 5.6-5.5-2.3 2.4-5.6a20 20 0 0 1-4.6-4.6l-5.6 2.4-2.3-5.5 5.6-2.4A20 20 0 0 1 14 34a20 20 0 0 1 1.1-6.5l-5.6-2.4 2.3-5.5 5.6 2.4a20 20 0 0 1 4.6-4.6l-2.4-5.6 5.5-2.3 2.4 5.6A20 20 0 0 1 34 14Z" fill="#E8590C" opacity="0.9"/>
+                      <circle cx="34" cy="34" r="8" fill="#FFF"/>
+                    </g>
+                    <g className="gear-ccw" style={{transformOrigin:"70px 48px"}}>
+                      <path d="M70 34a14 14 0 0 1 4.6.8l1.7-3.9 3.8 1.6-1.7 3.9a14 14 0 0 1 3.2 3.2l3.9-1.7 1.6 3.8-3.9 1.7a14 14 0 0 1 0 4.6l3.9 1.7-1.6 3.8-3.9-1.7a14 14 0 0 1-3.2 3.2l1.7 3.9-3.8 1.6-1.7-3.9a14 14 0 0 1-4.6 0l-1.7 3.9-3.8-1.6 1.7-3.9a14 14 0 0 1-3.2-3.2l-3.9 1.7-1.6-3.8 3.9-1.7a14 14 0 0 1 0-4.6l-3.9-1.7 1.6-3.8 3.9 1.7a14 14 0 0 1 3.2-3.2l-1.7-3.9 3.8-1.6 1.7 3.9A14 14 0 0 1 70 34Z" fill="#F17B22" opacity="0.75"/>
+                      <circle cx="70" cy="48" r="5.5" fill="#FFF"/>
+                    </g>
+                  </svg>
+
+                  <div style={{fontSize:17,fontWeight:900,color:NAVY,marginBottom:8,letterSpacing:-0.2}}>{t.workingTitle}</div>
+                  {(()=>{
+                    const msgs = t.workingMsgs.split("|");
+                    return (
+                      <div key={workingMsgIdx} className="working-msg" style={{fontSize:13,fontWeight:700,color:ORANGE_TXT,marginBottom:14,minHeight:20}}>
+                        {msgs[workingMsgIdx % msgs.length]}
+                      </div>
+                    );
+                  })()}
+                  <div className="progress-track" style={{maxWidth:320,margin:"0 auto 14px"}}/>
+                  <div style={{fontSize:12,color:MUTED,lineHeight:1.6,maxWidth:400,margin:"0 auto"}}>{t.generatingFinalWait}</div>
+                </div>
+              ) : finalDesign ? (
+                <>
+                  <div style={{fontSize:9,color:MUTED,marginBottom:12,textTransform:"uppercase" as const,letterSpacing:1.5}}>{t.finalReadyTitle}</div>
+                  <div style={{display:"flex",gap:10,marginBottom:14,justifyContent:"center"}}>
+                    <img src={finalDesign.frontImageUrl} alt="front" style={{width:"48%",borderRadius:10,display:"block"}}/>
+                    <img src={finalDesign.backImageUrl} alt="back" style={{width:"48%",borderRadius:10,display:"block"}}/>
+                  </div>
+                  {info.wantsEmail && (
+                    <div style={{display:"flex",gap:10,justifyContent:"center",flexWrap:"wrap" as const}}>
+                      <a href={finalDesign.pdfUrl} download="smartprint-design.pdf" className="btn-outline" style={{...btnOutline,width:"auto",padding:"9px 16px",fontSize:12,textDecoration:"none"}}>{t.downloadPdf}</a>
+                      <a href={finalDesign.frontImageUrl} download="smartprint-front.png" className="btn-outline" style={{...btnOutline,width:"auto",padding:"9px 16px",fontSize:12,textDecoration:"none"}}>{t.downloadPng}</a>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div style={{textAlign:"center" as const,fontSize:13,color:MUTED,padding:"10px 0"}}>{t.generatingFinalFailed}</div>
+              )}
+            </div>
+
+            {/* Optional account creation — saves this order (and future
+                ones) to the customer's history. Never a requirement to
+                check out, only offered after the fact. */}
+            {!authUser && (
+              <div style={{...crd,textAlign:"left" as const,marginBottom:24,background:"rgba(232,89,12,0.04)"}}>
+                <div style={{fontSize:14,fontWeight:800,color:NAVY,marginBottom:4}}>{t.saveOrderTitle}</div>
+                <div style={{fontSize:12,color:MUTED,marginBottom:12,lineHeight:1.6}}>{t.saveOrderDesc}</div>
+                <button className="btn-outline" style={{...btnOutline,width:"auto",padding:"9px 18px",fontSize:12}} onClick={()=>{setAuthEmail(info.email||"");setAuthModal("signup");}}>{t.authSubmitSignup}</button>
+              </div>
+            )}
+
+            {/* Mirrors what the confirmation email promises, so the two
+                never tell the customer different things. */}
+            <div style={{...crd,textAlign:"left" as const,marginBottom:24,background:"rgba(59,130,246,0.05)",border:"1px solid rgba(59,130,246,0.2)"}}>
+              <div style={{fontSize:13,fontWeight:800,color:NAVY,marginBottom:6}}>📬 {t.trackingNoticeTitle}</div>
+              <div style={{fontSize:12,color:SLATE,lineHeight:1.7}}>{t.trackingNoticeBody}{info.email?` (${info.email})`:""}</div>
+            </div>
+
+            <div style={{display:"flex",gap:10,justifyContent:"center",flexWrap:"wrap" as const,marginBottom:12}}>
               <button className="btn-primary" style={{...btnO,width:"auto",padding:"13px 28px"}} onClick={goAccount}>{t.viewMyAccount}</button>
-              <button style={{background:"transparent",color:MUTED,border:`1px solid ${BORDER}`,borderRadius:12,padding:"13px 22px",fontSize:13,cursor:"pointer",fontWeight:600}} onClick={()=>{setStep("form");setInfo({name:"",company:"",phone:"",email:"",website:"",services:"",industry:"",logoUrl:null,wantsEmail:false,specialInstructions:"",wantsEnglishDesign:false});setSelQty(null);resetConceptState();}}>
+              <button style={{background:"transparent",color:MUTED,border:`1px solid ${BORDER}`,borderRadius:12,padding:"13px 22px",fontSize:13,cursor:"pointer",fontWeight:600}} onClick={()=>{setStep("form");setInfo({name:"",company:"",phone:"",email:"",website:"",services:"",industry:"",logoUrl:null,wantsEmail:false,specialInstructions:"",wantsEnglishDesign:false});setSelQty(null);setLastOrderId(null);orderClaimedRef.current=false;resetConceptState();}}>
                 {t.newOrder}
               </button>
             </div>
+
+            {/* Closes the flow — disabled while the design is still
+                rendering so nobody walks away before their download is
+                ready. */}
+            <button
+              className="btn-primary"
+              disabled={finalizingImage}
+              style={{...btnO,padding:"15px",fontSize:14,opacity:finalizingImage?0.45:1}}
+              onClick={goLanding}
+            >
+              {finalizingImage ? t.generatingFinal : `✓ ${t.finishBtn}`}
+            </button>
           </div>
         )}
       </div>

@@ -17,6 +17,15 @@ export function getClientIp(req: NextRequest): string {
   if (forwarded) return forwarded.split(",")[0].trim();
   const realIp = req.headers.get("x-real-ip");
   if (realIp) return realIp;
+  // Neither header is set — no proxy in front of us, which in practice
+  // only happens talking straight to the dev server (a real deploy always
+  // sets x-forwarded-for). Reporting loopback here is what makes
+  // ADMIN_BYPASS_IPS work locally; the old "unknown" never matched an IP
+  // allowlist, so local testing silently hit the 1-free-design cap.
+  // Deliberately dev-only: if these headers ever went missing in
+  // production, returning a bypassed IP would hand *every* visitor
+  // unlimited paid OpenAI generation.
+  if (process.env.NODE_ENV !== "production") return "127.0.0.1";
   return "unknown";
 }
 

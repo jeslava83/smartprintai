@@ -13,6 +13,7 @@ interface CreateOrderBody {
   wantsEmail: boolean;
   unitPriceUsd: number;
   totalUsd: number;
+  email?: string;
   shipping: {
     fullName: string;
     address: string;
@@ -24,8 +25,14 @@ interface CreateOrderBody {
   paymentMethod: PaymentMethod;
 }
 
-// "Mi Cuenta" order history — GET lists the logged-in user's own orders,
-// POST creates one at checkout. Both require a real session; card
+// "Mi Cuenta" order history — GET lists the logged-in user's own orders
+// (requires a real session, since it's scoped by user_id). POST creates an
+// order at checkout and does NOT require login — placing a print order
+// only gates on payment, not on having an account (see project memory
+// 2026-08-03). If the customer happens to be logged in, the order is
+// linked to their account automatically; otherwise it's a guest order
+// (user_id null, identified by contact_email) that can be claimed later
+// via PATCH /api/orders/[id] if they create an account afterwards. Card
 // number/expiry/CVV are never accepted here (see CreateOrderBody — only
 // paymentMethod, which button the customer picked, not their card details).
 export async function GET() {
@@ -49,10 +56,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const userId = await getSessionUserId();
-  if (!userId) {
-    return NextResponse.json({ error: "Debes iniciar sesión para completar tu pedido" }, { status: 401 });
-  }
+  const userId = await getSessionUserId(); // null is fine — guest checkout
 
   const body = (await req.json()) as CreateOrderBody;
   if (!body.quantity || !body.shipping?.fullName || !body.shipping?.address || !body.paymentMethod) {
@@ -63,6 +67,7 @@ export async function POST(req: NextRequest) {
     .from("orders")
     .insert({
       user_id: userId,
+      contact_email: body.email ?? null,
       design_id: body.designId ?? null,
       front_image_url: body.frontImageUrl ?? null,
       back_image_url: body.backImageUrl ?? null,

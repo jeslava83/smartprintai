@@ -1,9 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
-import { stripe } from "../../../lib/stripe/client";
+import { stripe, isStripeConfigured } from "../../../lib/stripe/client";
 import { getSessionUserId } from "../../../lib/supabase/server";
 import { CREDIT_PACKAGES, PackageSize } from "../../../lib/credits/pricing";
 
 export async function POST(req: NextRequest) {
+  // Checked before touching the DB or the SDK — deploys fine with no
+  // STRIPE_SECRET_KEY set, this just keeps checkout disabled with a clear
+  // reason until the key is added (no code change needed to turn it on).
+  if (!isStripeConfigured) {
+    return NextResponse.json(
+      { error: "La compra de diseños todavía no está disponible. Vuelve pronto.", code: "stripe_not_configured" },
+      { status: 503 }
+    );
+  }
+
   const userId = await getSessionUserId();
   if (!userId) {
     return NextResponse.json({ error: "Debes iniciar sesión para comprar diseños" }, { status: 401 });

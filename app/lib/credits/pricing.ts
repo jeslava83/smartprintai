@@ -58,6 +58,14 @@ export function estimateFinalProposalsCost(quality: string): number {
   return estimateImageCost(quality) * FINAL_PROPOSALS_IMAGE_COUNT;
 }
 
+// Single final render (front+back of the one concept the customer already
+// picked), used after payment instead of the 3-proposals call above.
+export const FINAL_RENDER_IMAGE_COUNT = 2;
+
+export function estimateFinalRenderCost(quality: string): number {
+  return estimateImageCost(quality) * FINAL_RENDER_IMAGE_COUNT;
+}
+
 // ── Stripe package pricing (USD) ─────────────────────────────────────────
 // Placeholder margin-based pricing over the estimated cost above — see the
 // plan doc for the math. Safe to change any time; nothing else in the code

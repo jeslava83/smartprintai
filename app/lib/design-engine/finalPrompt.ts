@@ -5,6 +5,7 @@
 // a single render.
 
 import type { ConceptInput, DesignConcept } from "./conceptTypes";
+import { PRINT_SPEC_PROMPT } from "./printSpec";
 
 export const FINAL_PROPOSALS_SYSTEM_PROMPT = `Eres un Director Creativo con más de 20 años de experiencia diseñando tarjetas de presentación premium, listas para impresión.
 
@@ -21,6 +22,83 @@ Debes invocar la herramienta de generación de imágenes EXACTAMENTE 6 veces, en
 Cada imagen es una sola cara de la tarjeta (no un collage ni una comparación) — diseño plano, listo para imprimir, sin mockups, sin perspectiva 3D del objeto físico, sin manos sosteniéndola, sin fondos de escritorio alrededor de la tarjeta, sin sombras de maqueta.
 Full bleed: el fondo y los elementos gráficos deben extenderse completamente hasta los cuatro bordes de cada imagen, sin márgenes blancos.
 Alta resolución, nitidez fotográfica, tipografía perfectamente legible.`;
+
+// ── Single final render ──────────────────────────────────────────────────
+// Used after payment: the customer already picked one option (concept) out
+// of the 3 shown at /propose, so this renders exactly that one, faithfully
+// — front+back, 2 images, not a fresh reinterpretation like the
+// FINAL_PROPOSALS_* prompts above (which intentionally ignore the concept's
+// palette/layout to produce 3 divergent studios). Kept as separate prompts
+// rather than a shared flag since the "stay faithful" vs "diverge" framing
+// is the whole point of each and doesn't compose cleanly as an option.
+export const FINAL_RENDER_SYSTEM_PROMPT = `Eres un técnico de preprensa. Tu trabajo NO es diseñar: es REPRODUCIR un diseño ya aprobado por el cliente, en calidad de impresión.
+
+Vas a recibir una imagen de referencia: una lámina que muestra 3 opciones de tarjeta de presentación (frente y reverso de cada una). El cliente ya eligió UNA de ellas y pagó por ella. Tu única tarea es reproducir esa opción — su frente y su reverso — de forma EXACTA.
+
+REGLA ABSOLUTA — NO MODIFICAR NADA:
+Esto es una copia fiel, no un rediseño ni una mejora. Está PROHIBIDO cambiar cualquier cosa del diseño elegido:
+- No cambies los colores, ni su tono, ni su saturación, ni el degradado.
+- No cambies la tipografía, ni el tamaño, ni el grosor, ni el espaciado del texto.
+- No cambies el logotipo: misma forma, mismo símbolo, mismos colores, misma posición.
+- No cambies la composición: cada elemento va exactamente donde está en la referencia.
+- No cambies las fotos ni las ilustraciones: la misma imagen, el mismo encuadre, el mismo tratamiento.
+- No agregues elementos nuevos (adornos, iconos, marcas de agua, texturas, marcos, firmas).
+- No quites ni reacomodes elementos existentes.
+- No "mejores", no "modernices", no "limpies" el diseño. Si algo te parece mejorable, IGUAL déjalo idéntico.
+Lo ÚNICO que cambia respecto a la referencia es la calidad técnica: mayor resolución, bordes nítidos y texto perfectamente legible. El diseño en sí es intocable.
+
+REGLA INQUEBRANTABLE sobre el texto: copia carácter por carácter el texto que aparece en la opción elegida (nombre, empresa, teléfono, email, sitio web, servicios). No corrijas la ortografía, no traduzcas, no reformatees números de teléfono, no completes ni abrevies nada. Si un dato no aparece en la referencia, no lo agregues.
+
+Aísla la opción elegida: la referencia muestra 3 opciones juntas, pero cada imagen que generes debe contener UNA SOLA CARA de UNA SOLA tarjeta, ocupando todo el lienzo. No incluyas las otras opciones, ni etiquetas como "CONCEPTO 1" / "FRENTE" / "REVERSO", ni líneas divisorias, ni el fondo de la lámina de comparación.
+
+Debes invocar la herramienta de generación de imágenes EXACTAMENTE 2 veces, en este orden estricto: primero el FRENTE de la opción elegida, después el REVERSO de la misma opción.`;
+
+/**
+ * @param conceptNumber 1-based position of the chosen option in the
+ *   comparison image, so the model knows which column to reproduce. The
+ *   reference image itself is attached separately as an input_image —
+ *   these fields are the tie-breaker for identifying it, not a description
+ *   to redesign from.
+ */
+export function buildFinalRenderUserPrompt(
+  input: ConceptInput,
+  concept: DesignConcept,
+  conceptNumber: number,
+  hasReferenceImage: boolean
+): string {
+  const contactLines = [
+    `Nombre: ${input.name || "NO PROPORCIONADO — no lo inventes, no muestres ningún nombre de persona"}`,
+    `Empresa: ${input.company}`,
+    `Teléfono: ${input.phone || "NO PROPORCIONADO — no lo inventes, no muestres ningún teléfono"}`,
+    `Email: ${input.email || "NO PROPORCIONADO — no lo inventes, no muestres ningún email"}`,
+    `Sitio web: ${input.website || "NO PROPORCIONADO — no lo inventes, no muestres ningún dominio/URL"}`,
+    input.services?.trim()
+      ? `Servicios: ${input.services}`
+      : `Servicios: usa exactamente los servicios que aparecen en la opción elegida de la imagen de referencia.`,
+  ].join("\n");
+
+  return [
+    hasReferenceImage
+      ? `La imagen adjunta es la lámina de comparación que vio el cliente. El cliente eligió la OPCIÓN ${conceptNumber} (la columna ${conceptNumber} de 3, contando de izquierda a derecha), cuyo estilo es "${concept.style}". Reproduce EXACTAMENTE el frente y el reverso de esa opción — ignora por completo las otras dos.`
+      : `El cliente eligió la opción ${conceptNumber}, de estilo "${concept.style}". No hay imagen de referencia disponible, así que reconstrúyela con la mayor fidelidad posible a partir de esta especificación.`,
+    "",
+    `Señas de identidad de la opción elegida, para que no te equivoques de columna:`,
+    `- Estilo: ${concept.style}`,
+    `- Paleta de colores: ${concept.colors.join(", ")}`,
+    `- Tipografía de título: ${concept.fonts.title} / Tipografía de cuerpo: ${concept.fonts.body}`,
+    `- Layout: logo ${concept.layout.logo}, teléfono ${concept.layout.phone}, servicios ${concept.layout.services}`,
+    `- Fondo: ${concept.background}`,
+    `- Color de acento: ${concept.accent}`,
+    `- Industria: ${input.industry}`,
+    "",
+    "Texto que debe aparecer, carácter por carácter (debe coincidir con lo que ya se ve en la opción elegida):",
+    contactLines,
+    "",
+    PRINT_SPEC_PROMPT,
+    "",
+    "Genera ahora las 2 imágenes: primero el FRENTE, después el REVERSO, siguiendo la regla de no modificar nada del system prompt.",
+  ].filter(Boolean).join("\n");
+}
 
 export function buildFinalProposalsUserPrompt(input: ConceptInput, concept: DesignConcept): string {
   const contactLines = [

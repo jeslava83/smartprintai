@@ -30,6 +30,31 @@ const RATE_LIMITS = {
   user: { max: 30, windowMinutes: 24 * 60 },
 };
 
+// Lets the business owner (or anyone else testing the app) generate
+// unlimited real designs from a known IP/fingerprint — skips BOTH the
+// rate limit and the anonymous free-design cap entirely, never touches
+// generation_attempts for the check. Comma-separated in .env.local;
+// `::1`/`127.0.0.1` cover local dev out of the box. Add a real public IP
+// here for the same bypass once deployed. This is an allowlist, not a
+// login-gated admin role — anyone whose traffic matches gets unlimited
+// free real OpenAI calls, so keep this list to IPs/fingerprints you
+// actually trust.
+// Node/Next report local IPv4 connections as "::ffff:127.0.0.1" (the
+// IPv4-mapped IPv6 form) at least as often as plain "127.0.0.1" — strip
+// that prefix so either spelling in the env var matches the same entry.
+const stripV4Mapped = (ip: string) => ip.replace(/^::ffff:/, "");
+
+const ADMIN_BYPASS_IPS = (process.env.ADMIN_BYPASS_IPS || "")
+  .split(",").map((s) => stripV4Mapped(s.trim())).filter(Boolean);
+const ADMIN_BYPASS_FINGERPRINTS = (process.env.ADMIN_BYPASS_FINGERPRINTS || "")
+  .split(",").map((s) => s.trim()).filter(Boolean);
+
+function isAdminBypass(identity: CallerIdentity): boolean {
+  if (identity.ip && ADMIN_BYPASS_IPS.includes(stripV4Mapped(identity.ip))) return true;
+  if (identity.fingerprint && ADMIN_BYPASS_FINGERPRINTS.includes(identity.fingerprint)) return true;
+  return false;
+}
+
 export interface GenerationMeta {
   industry?: string;
   side?: string;
@@ -206,6 +231,10 @@ export async function guardAndConsume(
 ): Promise<GuardResult> {
   const identity = await resolveIdentity(req, bodyFingerprint);
 
+  if (isAdminBypass(identity)) {
+    return { blocked: false, identity, creditType: "free_anon" };
+  }
+
   if (await isRateLimited(identity)) {
     await logAttempt(identity, "rate_limited", "none", meta);
     return { blocked: true, status: 429, reason: "rate_limited", identity };
@@ -225,7 +254,12 @@ export async function guardAndConsume(
     return { blocked: false, identity, creditType };
   }
 
-  // Anonymous — one free design, no account required.
+  // Anonymous — exactly one free design (by fingerprint OR ip), so the
+  // exploration step stays a real lead magnet without letting someone spam
+  // unlimited paid OpenAI calls for free. Past the first one, they need an
+  // account (see handleBlocked in page.tsx, which opens the signup modal)
+  // to buy more design credits — this does NOT gate checkout/payment at
+  // all, only repeated generation.
   if (await hasUsedAnonFree(identity)) {
     await logAttempt(identity, "blocked_no_credit", "none", meta);
     return { blocked: true, status: 402, reason: "no_credit", identity };

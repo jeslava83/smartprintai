@@ -8,6 +8,7 @@ import {
   estimateImageCost,
   estimateComparisonImageCost,
   estimateFinalProposalsCost,
+  estimateFinalRenderCost,
 } from "../credits/pricing";
 import type { DesignConcept } from "./conceptTypes";
 
@@ -176,6 +177,12 @@ export async function generateConceptsCall(
         { role: "user", content: userPrompt },
       ],
       tools: [{ type: "image_generation", size: "1792x1024", quality }],
+      // Forced, not "auto". With a strict json_schema text format in the
+      // same turn, the model will otherwise satisfy the request by
+      // returning only the JSON and never invoking the image tool — which
+      // surfaced as "No comparison image returned by the concepts call"
+      // (a 200 OK with no image_generation_call in output).
+      tool_choice: { type: "image_generation" },
       text: {
         format: {
           type: "json_schema",
@@ -206,7 +213,21 @@ export async function generateConceptsCall(
   const output: any[] = data.output || [];
   const imageItem = output.find((o) => o.type === "image_generation_call");
   const imageBase64 = imageItem?.result;
-  if (!imageBase64) throw new Error("No comparison image returned by the concepts call");
+  if (!imageBase64) {
+    // Report what the model actually did instead — a bare "no image" is
+    // undebuggable without spending another real call to reproduce it.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const kinds = output.map((o: any) => o.type).join(", ") || "(empty output)";
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const refusal = output.find((o: any) => o.type === "message")?.content
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      ?.find((c: any) => c.type === "refusal")?.refusal;
+    const status = imageItem ? ` image_generation_call.status=${imageItem.status}` : "";
+    throw new Error(
+      `No comparison image returned by the concepts call — output items: [${kinds}]${status}` +
+        (refusal ? ` — model refused: ${refusal}` : "")
+    );
+  }
 
   const messageItem = output.find((o) => o.type === "message");
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -285,4 +306,73 @@ export async function generateFinalProposalsCall(
     proposals.push({ front: images[i * 2] as string, back: images[i * 2 + 1] as string });
   }
   return proposals;
+}
+
+/**
+ * Single final render: same shape as generateFinalProposalsCall but asks
+ * for exactly 2 images (front, back) of the one concept the customer
+ * already picked, instead of 6 images across 3 divergent proposals. Used
+ * after payment — see finalPrompt.ts's FINAL_RENDER_* prompts.
+ */
+export async function generateFinalRenderCall(
+  systemPrompt: string,
+  userPrompt: string,
+  quality: "low" | "medium" | "high" = "high",
+  /**
+   * The comparison image the customer actually picked from. Attached as a
+   * vision input so the render is a copy of what they approved rather than
+   * a fresh interpretation of a text description — a text description can
+   * never round-trip a design faithfully.
+   */
+  referenceImageUrl?: string | null
+): Promise<{ front: string; back: string }> {
+  const start = Date.now();
+  const userContent = referenceImageUrl
+    ? [
+        { type: "input_text", text: userPrompt },
+        { type: "input_image", image_url: referenceImageUrl },
+      ]
+    : userPrompt;
+  const res = await fetch(`${OPENAI_URL}/responses`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({
+      model: CONCEPT_MODEL,
+      input: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userContent },
+      ],
+      tools: [{ type: "image_generation", size: "1792x1024", quality }],
+      // Same forced-tool reasoning as generateConceptsCall — with "auto" the
+      // model can answer in prose and never render anything.
+      tool_choice: { type: "image_generation" },
+    }),
+  });
+  const data = await res.json();
+  const usage = data.usage || {};
+  const inputTokens = usage.input_tokens ?? usage.prompt_tokens ?? 0;
+  const outputTokens = usage.output_tokens ?? usage.completion_tokens ?? 0;
+  logApiCost({
+    stage: "final",
+    model: CONCEPT_MODEL,
+    inputTokens,
+    outputTokens,
+    estimatedCostUsd:
+      estimateChatCost(CONCEPT_MODEL, inputTokens, outputTokens) + estimateFinalRenderCost(quality),
+    latencyMs: Date.now() - start,
+  }).catch(() => {});
+
+  if (!res.ok) throw new Error(data.error?.message || "OpenAI final render error");
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const output: any[] = data.output || [];
+  const images = output
+    .filter((o) => o.type === "image_generation_call")
+    .map((o) => o.result as string | undefined);
+
+  if (images.length !== 2 || images.some((img) => !img)) {
+    throw new Error(`Expected 2 images (front/back) but got ${images.length}`);
+  }
+
+  return { front: images[0] as string, back: images[1] as string };
 }

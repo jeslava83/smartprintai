@@ -9,6 +9,7 @@ import {
   buildConceptUserPrompt,
   CONCEPTS_JSON_SCHEMA,
 } from "../../../lib/design-engine/conceptPrompt";
+import { uploadDataUrlToStorage } from "../../../lib/storage";
 import type { ConceptInput } from "../../../lib/design-engine/conceptTypes";
 
 type ProposeBody = ConceptInput & { fingerprint?: string; designId?: string };
@@ -72,9 +73,25 @@ export async function POST(req: NextRequest) {
       side: "concept",
     });
 
+    const dataUrl = `data:image/png;base64,${imageBase64}`;
+
+    // Park the approved-preview image in Storage so the post-payment render
+    // can be handed the exact artwork the customer chose. Returned as a
+    // small URL the client can carry through checkout — a multi-MB data URL
+    // would blow up the order payload. Non-fatal: if the upload fails the
+    // preview still works, the final render just falls back to the text
+    // description of the concept.
+    let comparisonImageRef: string | null = null;
+    try {
+      comparisonImageRef = await uploadDataUrlToStorage(dataUrl, `concepts/${designId}`, "comparison.png");
+    } catch (err) {
+      console.error("propose: comparison image upload failed:", err instanceof Error ? err.message : err);
+    }
+
     return NextResponse.json({
       designId,
-      comparisonImageUrl: `data:image/png;base64,${imageBase64}`,
+      comparisonImageUrl: dataUrl,
+      comparisonImageRef,
       concepts,
     });
   } catch (error: unknown) {

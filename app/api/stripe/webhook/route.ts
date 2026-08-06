@@ -10,7 +10,11 @@ export async function POST(req: NextRequest) {
   const rawBody = await req.text();
 
   if (!signature || !webhookSecret) {
-    return NextResponse.json({ error: "Webhook not configured" }, { status: 400 });
+    // Stripe isn't configured yet (see lib/stripe/client.ts) — nothing to
+    // verify or process. Not an error condition worth logging noisily;
+    // this only fires if someone (or Stripe) hits the endpoint before
+    // STRIPE_WEBHOOK_SECRET is set.
+    return NextResponse.json({ error: "Stripe webhook not configured yet", code: "stripe_not_configured" }, { status: 400 });
   }
 
   let event;
