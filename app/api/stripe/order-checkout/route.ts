@@ -31,6 +31,8 @@ interface OrderCheckoutBody {
   conceptNumber?: number;
   /** Storage URL of the comparison image the customer approved. */
   referenceImageUrl?: string | null;
+  /** Row in qr_codes to stamp onto the back of the card, if the customer added one. */
+  qrCodeId?: string | null;
 }
 
 // Creates the order row (unpaid) and a real Stripe Checkout Session for the
@@ -58,6 +60,7 @@ export async function POST(req: NextRequest) {
     .insert({
       user_id: userId,
       contact_email: body.email ?? null,
+      qr_code_id: body.qrCodeId ?? null,
       design_id: body.designId ?? null,
       quantity: body.quantity,
       wants_email: !!body.wantsEmail,

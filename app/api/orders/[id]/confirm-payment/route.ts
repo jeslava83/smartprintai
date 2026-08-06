@@ -6,6 +6,7 @@ import { generateFinalRenderCall } from "../../../../lib/design-engine/openaiCli
 import { FINAL_RENDER_SYSTEM_PROMPT, buildFinalRenderUserPrompt } from "../../../../lib/design-engine/finalPrompt";
 import { buildCardPdf, pdfBytesToDataUrl } from "../../../../lib/pdfExport";
 import { toPrintReadyPng } from "../../../../lib/design-engine/printSpec";
+import { compositeQrOntoBack } from "../../../../lib/qr/render";
 import { uploadDataUrlToStorage } from "../../../../lib/storage";
 import { sendOrderConfirmationEmail } from "../../../../lib/email";
 import type { ConceptInput, DesignConcept } from "../../../../lib/design-engine/conceptTypes";
@@ -92,7 +93,7 @@ export async function POST(req: NextRequest, ctx: RouteContext<"/api/orders/[id]
         () =>
           generateFinalRenderCall(
             FINAL_RENDER_SYSTEM_PROMPT,
-            buildFinalRenderUserPrompt(info, concept, conceptNumber, !!referenceImageUrl),
+            buildFinalRenderUserPrompt(info, concept, conceptNumber, !!referenceImageUrl, !!current.qr_code_id),
             "high",
             referenceImageUrl
           )
@@ -101,10 +102,30 @@ export async function POST(req: NextRequest, ctx: RouteContext<"/api/orders/[id]
       // Normalise to the printer's spec (1450x850 @ 400 DPI) before anything
       // is stored or handed to the customer — the model's raw output is a
       // different aspect ratio and carries no DPI tag.
-      const [frontPrint, backPrint] = await Promise.all([
+      const [frontPrint, backPrintRaw] = await Promise.all([
         toPrintReadyPng(Buffer.from(front, "base64")),
         toPrintReadyPng(Buffer.from(back, "base64")),
       ]);
+
+      // Stamp the QR on afterwards, at full print resolution, so it is a real
+      // scannable code rather than something the image model drew.
+      let backPrint = backPrintRaw;
+      if (current.qr_code_id) {
+        const { data: qr } = await supabaseAdmin
+          .from("qr_codes")
+          .select("target_url")
+          .eq("id", current.qr_code_id)
+          .maybeSingle();
+        if (qr?.target_url) {
+          try {
+            backPrint = await compositeQrOntoBack(backPrintRaw, qr.target_url);
+          } catch (err) {
+            // Never lose the whole design over the QR — ship the card without
+            // it and leave a trace, rather than failing a paid order.
+            console.error("confirm-payment QR composite failed:", err instanceof Error ? err.message : err);
+          }
+        }
+      }
       const frontDataUrl = `data:image/png;base64,${frontPrint.toString("base64")}`;
       const backDataUrl = `data:image/png;base64,${backPrint.toString("base64")}`;
       const pdfBytes = await buildCardPdf(frontDataUrl, backDataUrl);

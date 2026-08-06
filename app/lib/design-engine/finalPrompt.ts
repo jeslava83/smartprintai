@@ -6,6 +6,7 @@
 
 import type { ConceptInput, DesignConcept } from "./conceptTypes";
 import { PRINT_SPEC_PROMPT } from "./printSpec";
+import { QR_RESERVED_AREA_PROMPT } from "../qr/render";
 
 export const FINAL_PROPOSALS_SYSTEM_PROMPT = `Eres un Director Creativo con más de 20 años de experiencia diseñando tarjetas de presentación premium, listas para impresión.
 
@@ -64,7 +65,8 @@ export function buildFinalRenderUserPrompt(
   input: ConceptInput,
   concept: DesignConcept,
   conceptNumber: number,
-  hasReferenceImage: boolean
+  hasReferenceImage: boolean,
+  hasQr = false
 ): string {
   const contactLines = [
     `Nombre: ${input.name || "NO PROPORCIONADO — no lo inventes, no muestres ningún nombre de persona"}`,
@@ -95,6 +97,7 @@ export function buildFinalRenderUserPrompt(
     contactLines,
     "",
     PRINT_SPEC_PROMPT,
+    hasQr ? "\n" + QR_RESERVED_AREA_PROMPT : "",
     "",
     "Genera ahora las 2 imágenes: primero el FRENTE, después el REVERSO, siguiendo la regla de no modificar nada del system prompt.",
   ].filter(Boolean).join("\n");
