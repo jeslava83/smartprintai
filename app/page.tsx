@@ -919,6 +919,33 @@ export default function SmartPrintAI() {
     return ()=> sub.subscription.unsubscribe();
   },[]);
 
+  // Recovery links can arrive in either of two shapes and the client only
+  // understands one of them on its own:
+  //   ?code=...            PKCE — what resetPasswordForEmail produces, and
+  //                        what createBrowserClient handles automatically.
+  //   #access_token=...    implicit — what Supabase's verify endpoint (and
+  //                        admin-generated links) produce. The PKCE client
+  //                        ignores this, so the user lands back looking
+  //                        logged out even though the link was valid.
+  // Adopt the hash form explicitly so both work.
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (!hash.includes("access_token")) return;
+    const params = new URLSearchParams(hash.slice(1));
+    const access_token = params.get("access_token");
+    const refresh_token = params.get("refresh_token");
+    if (!access_token || !refresh_token) return;
+    const isRecovery = params.get("type") === "recovery";
+    (async () => {
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) return;
+      const { error } = await supabase.auth.setSession({ access_token, refresh_token });
+      window.history.replaceState({}, "", window.location.pathname + window.location.search);
+      if (error) { setAuthError(error.message); return; }
+      if (isRecovery) { setAuthError(""); setAuthNotice(""); setNewPassword(""); setAuthModal("reset"); }
+    })();
+  }, []);
+
   const refreshCredits = () => {
     fetch("/api/credits/status").then(r=>r.json()).then(d=>setCredits({free:d.free||0, paid:d.paid||0})).catch(()=>{});
   };
