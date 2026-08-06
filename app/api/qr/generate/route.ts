@@ -48,8 +48,11 @@ export async function POST(req: NextRequest) {
     .single();
 
   if (insertError || !row) {
+    // Logged in full for us, generic for the customer: raw Postgres text
+    // ("Could not find the table 'public.qr_codes'...") means nothing to
+    // them and leaks the schema. `code` lets the UI translate it.
     console.error("qr/generate insert error:", insertError?.message);
-    return NextResponse.json({ error: insertError?.message || "No se pudo guardar el QR" }, { status: 500 });
+    return NextResponse.json({ error: "No se pudo guardar el QR", code: "storage_failed" }, { status: 500 });
   }
 
   try {
@@ -84,6 +87,6 @@ export async function POST(req: NextRequest) {
     console.error("qr/generate render error:", msg);
     // The row survives with null file URLs; the target is still recorded, so
     // the QR can be re-rendered later without the customer redoing anything.
-    return NextResponse.json({ error: msg }, { status: 500 });
+    return NextResponse.json({ error: "No se pudo generar el QR", code: "storage_failed" }, { status: 500 });
   }
 }
