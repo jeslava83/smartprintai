@@ -11,6 +11,12 @@ import { uploadDataUrlToStorage } from "../../../../lib/storage";
 import { sendOrderConfirmationEmail } from "../../../../lib/email";
 import type { ConceptInput, DesignConcept } from "../../../../lib/design-engine/conceptTypes";
 
+// This route waits on two real image renders, so it needs far more than the
+// platform default. Vercel reads this from the build output: Pro allows up
+// to 800s, Hobby caps every function at 60s no matter what is set here — on
+// Hobby this route will time out and the design silently never attaches.
+export const maxDuration = 300;
+
 interface ConfirmPaymentBody {
   sessionId: string;
 }

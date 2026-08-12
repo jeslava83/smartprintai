@@ -314,25 +314,37 @@ export async function generateFinalProposalsCall(
  * already picked, instead of 6 images across 3 divergent proposals. Used
  * after payment — see finalPrompt.ts's FINAL_RENDER_* prompts.
  */
-export async function generateFinalRenderCall(
+/**
+ * Renders one side of the card. Split out so front and back can run at the
+ * same time: asking one call to produce both made the model draw them in
+ * sequence, and two high-quality renders back to back is what pushed the
+ * post-payment wait to 4-5 minutes.
+ *
+ * Splitting is safe here precisely because this is a *copy* job — both sides
+ * are reproduced from the same approved reference image, so coherence comes
+ * from that reference rather than from the two renders sharing a
+ * conversation. It would not be safe for the creative concept pass.
+ */
+async function generateOneSideCall(
   systemPrompt: string,
   userPrompt: string,
-  quality: "low" | "medium" | "high" = "high",
-  /**
-   * The comparison image the customer actually picked from. Attached as a
-   * vision input so the render is a copy of what they approved rather than
-   * a fresh interpretation of a text description — a text description can
-   * never round-trip a design faithfully.
-   */
+  side: "front" | "back",
+  quality: "low" | "medium" | "high",
   referenceImageUrl?: string | null
-): Promise<{ front: string; back: string }> {
+): Promise<string> {
   const start = Date.now();
+  const sideInstruction =
+    side === "front"
+      ? "\n\nGENERA AHORA ÚNICAMENTE EL FRENTE de la opción elegida. Una sola imagen. No generes el reverso."
+      : "\n\nGENERA AHORA ÚNICAMENTE EL REVERSO de la opción elegida. Una sola imagen. No generes el frente.";
+  const text = userPrompt + sideInstruction;
   const userContent = referenceImageUrl
     ? [
-        { type: "input_text", text: userPrompt },
+        { type: "input_text", text },
         { type: "input_image", image_url: referenceImageUrl },
       ]
-    : userPrompt;
+    : text;
+
   const res = await fetch(`${OPENAI_URL}/responses`, {
     method: "POST",
     headers: authHeaders(),
@@ -343,8 +355,6 @@ export async function generateFinalRenderCall(
         { role: "user", content: userContent },
       ],
       tools: [{ type: "image_generation", size: "1792x1024", quality }],
-      // Same forced-tool reasoning as generateConceptsCall — with "auto" the
-      // model can answer in prose and never render anything.
       tool_choice: { type: "image_generation" },
     }),
   });
@@ -357,8 +367,9 @@ export async function generateFinalRenderCall(
     model: CONCEPT_MODEL,
     inputTokens,
     outputTokens,
+    // Half the pair's image cost, since this call renders one side.
     estimatedCostUsd:
-      estimateChatCost(CONCEPT_MODEL, inputTokens, outputTokens) + estimateFinalRenderCost(quality),
+      estimateChatCost(CONCEPT_MODEL, inputTokens, outputTokens) + estimateFinalRenderCost(quality) / 2,
     latencyMs: Date.now() - start,
   }).catch(() => {});
 
@@ -366,13 +377,26 @@ export async function generateFinalRenderCall(
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const output: any[] = data.output || [];
-  const images = output
-    .filter((o) => o.type === "image_generation_call")
-    .map((o) => o.result as string | undefined);
+  const image = output.find((o) => o.type === "image_generation_call")?.result as string | undefined;
+  if (!image) throw new Error(`No image returned for the ${side}`);
+  return image;
+}
 
-  if (images.length !== 2 || images.some((img) => !img)) {
-    throw new Error(`Expected 2 images (front/back) but got ${images.length}`);
-  }
-
-  return { front: images[0] as string, back: images[1] as string };
+export async function generateFinalRenderCall(
+  systemPrompt: string,
+  userPrompt: string,
+  quality: "low" | "medium" | "high" = "high",
+  /**
+   * The comparison image the customer actually picked from. Attached as a
+   * vision input so the render is a copy of what they approved rather than
+   * a fresh interpretation of a text description — a text description can
+   * never round-trip a design faithfully.
+   */
+  referenceImageUrl?: string | null
+): Promise<{ front: string; back: string }> {
+  const [front, back] = await Promise.all([
+    generateOneSideCall(systemPrompt, userPrompt, "front", quality, referenceImageUrl),
+    generateOneSideCall(systemPrompt, userPrompt, "back", quality, referenceImageUrl),
+  ]);
+  return { front, back };
 }
