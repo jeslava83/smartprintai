@@ -50,9 +50,54 @@ function safeAccent(accent?: string | null): string {
 }
 
 /**
+ * Picks the calmest corner to sit in, instead of always taking the
+ * bottom-right.
+ *
+ * The prompt asks the model to leave that corner clear, and the model does
+ * not always comply — one proof came back with the model's own QR *and* a
+ * label there, so ours landed on top of both and buried a service line.
+ * Prompts are a request; this is the check. Standard deviation over each
+ * candidate is a good proxy for "busy": flat background scores near zero,
+ * anything with text, icons or edges scores high.
+ */
+async function pickQuietCorner(backPng: Buffer): Promise<{ left: number; top: number }> {
+  const candidates = [
+    { left: BLEED_W - QR_INSET - PLATE, top: BLEED_H - QR_INSET - PLATE }, // bottom-right
+    { left: QR_INSET, top: BLEED_H - QR_INSET - PLATE },                   // bottom-left
+    { left: BLEED_W - QR_INSET - PLATE, top: QR_INSET },                   // top-right
+    { left: QR_INSET, top: QR_INSET },                                     // top-left
+  ];
+
+  let best = candidates[0];
+  let bestScore = Infinity;
+  for (const c of candidates) {
+    try {
+      // The crop has to be materialised first: sharp's stats() reports on the
+      // *input* image, so measuring straight off the pipeline returns the
+      // whole card's numbers and every candidate scores identically.
+      const region = await sharp(backPng)
+        .extract({ left: c.left, top: c.top, width: PLATE, height: PLATE })
+        .toBuffer();
+      const { channels } = await sharp(region).stats();
+      // Mean of per-channel stdev. Averaging keeps a single loud channel
+      // (say a saturated red logo) from dominating the comparison.
+      const score = channels.reduce((sum, ch) => sum + ch.stdev, 0) / channels.length;
+      if (score < bestScore) {
+        bestScore = score;
+        best = c;
+      }
+    } catch {
+      // A candidate that can't be measured simply doesn't win.
+    }
+  }
+  return best;
+}
+
+/**
  * Draws the complete QR module on the back of the card: a rounded white panel
  * with a border in the design's own accent colour, and the code centred
- * inside it. Bottom-right, comfortably inside the safety area.
+ * inside it. Lands in whichever corner the artwork leaves quietest, always
+ * comfortably inside the safety area.
  *
  * @param accent hex from the chosen concept's palette, so the module belongs
  *   to the design instead of looking bolted on. Falls back to near-black.
@@ -65,8 +110,7 @@ export async function compositeQrOntoBack(
   const qr = await renderQrPng(qrUrl);
   const stroke = safeAccent(accent);
 
-  const left = BLEED_W - QR_INSET - PLATE;
-  const top = BLEED_H - QR_INSET - PLATE;
+  const { left, top } = await pickQuietCorner(backPng);
 
   // Soft shadow lifts the module off busy artwork; the accent border ties it
   // to the palette. Both are drawn here so nothing depends on the model.
