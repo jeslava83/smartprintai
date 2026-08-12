@@ -6,7 +6,10 @@ import { Resend } from "resend";
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
 export const isResendConfigured = !!RESEND_API_KEY;
 const resend = RESEND_API_KEY ? new Resend(RESEND_API_KEY) : null;
-const FROM = process.env.RESEND_FROM_EMAIL || "SmartPrint AI <orders@smartprintai.app>";
+// Fallback is the real verified sending domain — the old placeholder
+// (smartprintai.app) was a domain nobody owns, so a missing env var meant
+// silently undeliverable mail instead of an obvious failure.
+const FROM = process.env.RESEND_FROM_EMAIL || "SmartPrint AI <sales@smartprint-ai.com>";
 
 export interface OrderConfirmationEmailInput {
   to: string;
