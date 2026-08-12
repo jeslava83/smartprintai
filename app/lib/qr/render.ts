@@ -27,6 +27,74 @@ const PLATE = QR_SIZE_PX + PLATE_PAD * 2;
  */
 const QR_INSET = SAFETY_PX + 45;
 
+/**
+ * Pure magenta. The model paints the QR's slot in this colour and we swap it
+ * for the real code, so the *design* decides the position and we only honour
+ * it. Guessing a corner ourselves kept covering real content — an email in
+ * one proof, a service line in another — because a corner that scores as
+ * visually calm can still be exactly where the text lives.
+ *
+ * Magenta because no business card uses it by accident, so anything matching
+ * is unambiguously our marker.
+ */
+export const QR_MARKER_HEX = "#FF00FF";
+
+/**
+ * Finds the marker square the model painted. Tolerant on purpose: the model
+ * renders "magenta" with shading and soft edges rather than one exact value,
+ * so this accepts anything strongly magenta and takes the bounding box.
+ *
+ * Returns null when there's no convincing marker — the caller then falls back
+ * rather than dropping a QR onto a guessed spot.
+ */
+async function findMarkerRegion(
+  png: Buffer
+): Promise<{ box: { left: number; top: number; width: number; height: number }; left: number; top: number; size: number } | null> {
+  const { data, info } = await sharp(png).raw().toBuffer({ resolveWithObject: true });
+  const ch = info.channels;
+  let minX = info.width, minY = info.height, maxX = -1, maxY = -1, hits = 0;
+
+  for (let y = 0; y < info.height; y++) {
+    for (let x = 0; x < info.width; x++) {
+      const i = (y * info.width + x) * ch;
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      // Strong red and blue with little green — magenta, however it was shaded.
+      if (r > 140 && b > 140 && g < 110 && r - g > 70 && b - g > 70) {
+        hits++;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  if (maxX < 0) return null;
+  const w = maxX - minX + 1;
+  const h = maxY - minY + 1;
+
+  // Sanity checks: a real marker is big enough to scan, roughly square, and
+  // actually filled. A few stray magenta-ish pixels in a photo would pass the
+  // colour test but fail these.
+  const minSide = Math.round(0.35 * PRINT_DPI);
+  if (w < minSide || h < minSide) return null;
+  if (Math.abs(w - h) > Math.max(w, h) * 0.35) return null;
+  if (hits < w * h * 0.5) return null;
+
+  // Two rectangles, and the difference matters. `box` is every magenta pixel
+  // and has to be painted over completely — leaving the marker's edges
+  // showing would print bright magenta down the side of the card. `size` is
+  // the square the code is drawn at, centred in the box, so it is never
+  // stretched to fit a marker the model rendered slightly off-square.
+  const size = Math.min(w, h);
+  return {
+    box: { left: minX, top: minY, width: w, height: h },
+    left: minX + Math.round((w - size) / 2),
+    top: minY + Math.round((h - size) / 2),
+    size,
+  };
+}
+
 /** Vector version — stays sharp at any size, useful for reprints and press. */
 export function renderQrSvg(url: string): Promise<string> {
   return QRCode.toString(url, { type: "svg", errorCorrectionLevel: "M", margin: 4 });
@@ -94,26 +162,59 @@ async function pickQuietCorner(backPng: Buffer): Promise<{ left: number; top: nu
 }
 
 /**
- * Draws the complete QR module on the back of the card: a rounded white panel
- * with a border in the design's own accent colour, and the code centred
- * inside it. Lands in whichever corner the artwork leaves quietest, always
- * comfortably inside the safety area.
+ * Puts the real, scannable code on the back of the card.
  *
- * @param accent hex from the chosen concept's palette, so the module belongs
- *   to the design instead of looking bolted on. Falls back to near-black.
+ * Preferred path: the model painted a magenta square where the QR belongs, so
+ * we replace exactly that. The design chose the spot and composed around it,
+ * which is the only way the code never lands on top of something that matters.
+ *
+ * Fallback: no marker found, so drop the module in the quietest corner. That
+ * is a guess and it has been wrong before — it covered an email once — so it
+ * exists only to keep a paid order from shipping with no QR at all.
+ *
+ * @param accent hex from the chosen concept's palette, so the fallback module
+ *   still belongs to the design. Falls back to near-black.
  */
 export async function compositeQrOntoBack(
   backPng: Buffer,
   qrUrl: string,
   accent?: string | null
 ): Promise<Buffer> {
+  const marker = await findMarkerRegion(backPng);
+
+  if (marker) {
+    // White covers the *whole* marker, a few pixels wider than it measured.
+    // Anything left uncovered prints as bright magenta, and the model's edges
+    // are soft, so the overdraw is deliberate.
+    const bleed = 4;
+    const bw = marker.box.width + bleed * 2;
+    const bh = marker.box.height + bleed * 2;
+    const bx = Math.max(0, marker.box.left - bleed);
+    const by = Math.max(0, marker.box.top - bleed);
+
+    const inset = Math.round(marker.size * 0.06);
+    const codeSize = marker.size - inset * 2;
+    const qr = await renderQrPng(qrUrl, codeSize);
+    const backing = Buffer.from(
+      `<svg width="${bw}" height="${bh}" xmlns="http://www.w3.org/2000/svg">
+         <rect width="${bw}" height="${bh}" fill="#ffffff"/>
+       </svg>`
+    );
+    return sharp(backPng)
+      .composite([
+        { input: backing, left: bx, top: by },
+        { input: qr, left: marker.left + inset, top: marker.top + inset },
+      ])
+      .withMetadata({ density: PRINT_DPI })
+      .png()
+      .toBuffer();
+  }
+
+  console.warn("compositeQrOntoBack: no marker found, falling back to corner placement");
   const qr = await renderQrPng(qrUrl);
   const stroke = safeAccent(accent);
-
   const { left, top } = await pickQuietCorner(backPng);
 
-  // Soft shadow lifts the module off busy artwork; the accent border ties it
-  // to the palette. Both are drawn here so nothing depends on the model.
   const plate = Buffer.from(
     `<svg width="${PLATE}" height="${PLATE}" xmlns="http://www.w3.org/2000/svg">
        <defs>
@@ -137,18 +238,35 @@ export async function compositeQrOntoBack(
 }
 
 /**
- * The model reserves the space; we draw everything that goes in it.
- *
- * An earlier version asked the model for a decorative frame and dropped the
- * code inside — it landed outside the frame, because the model chose its own
- * position while the code went to fixed coordinates. Reserving a clean area
- * is the only instruction a layout model can follow reliably.
+ * Preview pass. The customer is judging a layout, so a decorative fake code
+ * is exactly right here: it shows how the card will look with a QR in it,
+ * and nothing in the preview is ever scanned.
  */
-export const QR_RESERVED_AREA_PROMPT = [
-  "CÓDIGO QR EN EL REVERSO — ESPACIO RESERVADO:",
-  "Este diseño llevará un código QR real, impreso encima después. Tu trabajo es dejarle sitio y componer alrededor de él, no dibujarlo.",
-  "Deja la ESQUINA INFERIOR DERECHA del reverso completamente limpia: un área cuadrada de aproximadamente el 22% del ancho de la tarjeta, separada del borde.",
-  "En esa zona NO pongas texto, ni logotipo, ni iconos, ni líneas, ni marcos, ni recuadros, ni detalles gráficos importantes. Fondo liso o una zona tranquila del diseño.",
-  "NO dibujes un código QR, ni un recuadro para él, ni cuadritos, píxeles o mosaicos que lo imiten. El módulo completo (marco incluido) se imprime encima; cualquier cosa que dibujes ahí chocaría visualmente con él.",
-  "Compón el resto del reverso equilibrado con ese hueco: distribuye textos y elementos como si ese espacio estuviera ocupado, para que el resultado final se vea intencional y no descentrado.",
+export const QR_PREVIEW_PROMPT = [
+  "CÓDIGO QR — INCLÚYELO EN EL DISEÑO DEL REVERSO:",
+  "Este cliente quiere un código QR en su tarjeta. Dibújalo como un elemento más del diseño, integrado desde el principio, no pegado encima.",
+  "Colócalo donde mejor funcione la composición y enmárcalo con la gramática visual del diseño (mismos bordes, mismos colores, misma tipografía). Puedes acompañarlo de una llamada corta como «Escanéame».",
+  "IMPORTANTE: el QR debe tener su propio espacio limpio. No lo pongas encima de textos, iconos, datos de contacto ni elementos importantes: reserva su lugar y acomoda el resto de la composición alrededor.",
+  "Es una vista previa, así que el patrón del código puede ser decorativo.",
+].join("\n");
+
+/**
+ * Final pass. The model paints the QR's slot as flat magenta and we swap the
+ * real code into exactly that rectangle.
+ *
+ * Everything else has failed. Picking a corner ourselves buried an email in
+ * one proof and a service line in another, because we were choosing a
+ * position the layout knew nothing about. Asking the model to leave a gap
+ * and matching our coordinates to it never aligned either. Letting the
+ * design place the slot and then honouring it is the only version where the
+ * code cannot land on top of real content — and the model cannot draw a
+ * scannable code itself, so the swap has to happen here.
+ */
+export const QR_FINAL_MARKER_PROMPT = [
+  "CÓDIGO QR — ZONA MARCADA (INSTRUCCIÓN TÉCNICA, SÍGUELA AL PIE DE LA LETRA):",
+  "El diseño original que estás reproduciendo incluye un código QR en el reverso. Repite ese elemento en la misma posición y del mismo tamaño, con su mismo marco, etiqueta y estilo.",
+  `PERO no dibujes el patrón del código. En su lugar, rellena ese cuadrado con MAGENTA PURO Y PLANO (${QR_MARKER_HEX}): un color liso, sin patrón, sin cuadritos, sin textura, sin degradado, sin sombras y sin ningún elemento encima.`,
+  "El cuadrado magenta debe ser perfectamente cuadrado, de bordes rectos y bien definidos, y ocupar exactamente el espacio donde va el código.",
+  "Todo lo demás alrededor (marco, borde, etiqueta, fondo) se dibuja normal, con los colores del diseño.",
+  "El código real se imprimirá sobre ese cuadrado magenta, así que su posición y tamaño determinan dónde queda. No pongas magenta en ninguna otra parte del diseño.",
 ].join("\n");

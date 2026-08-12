@@ -4,7 +4,7 @@
 // concepts (front + back each) shown in a single comparison image, plus a
 // structured JSON per concept.
 
-import { QR_RESERVED_AREA_PROMPT } from "../qr/render";
+import { QR_PREVIEW_PROMPT } from "../qr/render";
 import type { ConceptInput } from "./conceptTypes";
 
 export const CONCEPT_SYSTEM_PROMPT = `Eres un Director Creativo con más de 20 años de experiencia diseñando tarjetas de presentación premium.
@@ -41,7 +41,7 @@ export function buildConceptUserPrompt(input: ConceptInput, hasQr = false): stri
     "",
     "Genera 3 conceptos completamente distintos entre sí (paleta, tipografía, composición, iconografía) apropiados para esta industria y marca.",
     "Muestra frente y reverso de cada propuesta en una sola imagen comparativa.",
-    hasQr ? QR_RESERVED_AREA_PROMPT : null,
+    hasQr ? QR_PREVIEW_PROMPT : null,
     langLine(input.lang),
     input.forceEnglishDesign
       ? "IMPORTANTE: aunque los datos anteriores (servicios, instrucciones especiales) estén en español o en otro idioma, TODO el texto visible en el diseño de la tarjeta (títulos, eslóganes, lista de servicios, cualquier texto decorativo) debe estar en INGLÉS en los 3 conceptos. Traduce el contenido al inglés de forma natural y profesional — no lo dejes en el idioma original. Esto NO aplica a los datos de contacto (nombre, empresa, teléfono, email, sitio web), que se copian exactamente como se dieron sin traducir."
