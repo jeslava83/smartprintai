@@ -325,14 +325,23 @@ export async function generateFinalProposalsCall(
  * from that reference rather than from the two renders sharing a
  * conversation. It would not be safe for the creative concept pass.
  */
-async function generateOneSideCall(
+/**
+ * Starts one side rendering as an OpenAI *background* job and returns the
+ * response id immediately.
+ *
+ * Waiting for the render inside the request was the problem: it takes ~110s,
+ * and Vercel's Hobby plan kills any function at 60s, so the customer would
+ * pay and the design would silently never attach. Background mode makes this
+ * call return in well under a second; the images are collected later by
+ * collectRenderedSide().
+ */
+async function startOneSideRender(
   systemPrompt: string,
   userPrompt: string,
   side: "front" | "back",
   quality: "low" | "medium" | "high",
   referenceImageUrl?: string | null
 ): Promise<string> {
-  const start = Date.now();
   const sideInstruction =
     side === "front"
       ? "\n\nGENERA AHORA ÚNICAMENTE EL FRENTE de la opción elegida. Una sola imagen. No generes el reverso."
@@ -350,6 +359,7 @@ async function generateOneSideCall(
     headers: authHeaders(),
     body: JSON.stringify({
       model: CONCEPT_MODEL,
+      background: true,
       input: [
         { role: "system", content: systemPrompt },
         { role: "user", content: userContent },
@@ -359,44 +369,69 @@ async function generateOneSideCall(
     }),
   });
   const data = await res.json();
+  if (!res.ok || !data.id) {
+    throw new Error(data.error?.message || `Could not start the ${side} render`);
+  }
+  return data.id as string;
+}
+
+/** Kicks off both sides at once. Returns their job ids, not images. */
+export async function startFinalRender(
+  systemPrompt: string,
+  userPrompt: string,
+  quality: "low" | "medium" | "high" = "high",
+  referenceImageUrl?: string | null
+): Promise<{ frontId: string; backId: string }> {
+  const [frontId, backId] = await Promise.all([
+    startOneSideRender(systemPrompt, userPrompt, "front", quality, referenceImageUrl),
+    startOneSideRender(systemPrompt, userPrompt, "back", quality, referenceImageUrl),
+  ]);
+  return { frontId, backId };
+}
+
+export type RenderJobState =
+  | { state: "pending" }
+  | { state: "failed"; message: string }
+  | { state: "done"; imageBase64: string };
+
+/**
+ * Checks one background job. Costs are logged here, on completion, since
+ * that's the only point where usage is known.
+ */
+export async function collectRenderedSide(
+  responseId: string,
+  quality: "low" | "medium" | "high" = "high"
+): Promise<RenderJobState> {
+  const res = await fetch(`${OPENAI_URL}/responses/${responseId}`, { headers: authHeaders() });
+  const data = await res.json();
+  if (!res.ok) return { state: "failed", message: data.error?.message || "OpenAI error" };
+
+  if (data.status === "queued" || data.status === "in_progress") return { state: "pending" };
+  if (data.status !== "completed") {
+    return { state: "failed", message: data.error?.message || `Render ${data.status}` };
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const output: any[] = data.output || [];
+  const image = output.find((o) => o.type === "image_generation_call")?.result as string | undefined;
+  if (!image) return { state: "failed", message: "Completed with no image" };
+
   const usage = data.usage || {};
-  const inputTokens = usage.input_tokens ?? usage.prompt_tokens ?? 0;
-  const outputTokens = usage.output_tokens ?? usage.completion_tokens ?? 0;
+  const inputTokens = usage.input_tokens ?? 0;
+  const outputTokens = usage.output_tokens ?? 0;
   logApiCost({
     stage: "final",
     model: CONCEPT_MODEL,
     inputTokens,
     outputTokens,
-    // Half the pair's image cost, since this call renders one side.
+    // Background jobs aren't timed by us — the wall clock of this poll would
+    // be meaningless — so the real duration comes from OpenAI's own stamps.
+    latencyMs:
+      data.completed_at && data.created_at ? (data.completed_at - data.created_at) * 1000 : 0,
+    // Half the pair's image cost — this is one of the two sides.
     estimatedCostUsd:
       estimateChatCost(CONCEPT_MODEL, inputTokens, outputTokens) + estimateFinalRenderCost(quality) / 2,
-    latencyMs: Date.now() - start,
   }).catch(() => {});
 
-  if (!res.ok) throw new Error(data.error?.message || "OpenAI final render error");
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const output: any[] = data.output || [];
-  const image = output.find((o) => o.type === "image_generation_call")?.result as string | undefined;
-  if (!image) throw new Error(`No image returned for the ${side}`);
-  return image;
-}
-
-export async function generateFinalRenderCall(
-  systemPrompt: string,
-  userPrompt: string,
-  quality: "low" | "medium" | "high" = "high",
-  /**
-   * The comparison image the customer actually picked from. Attached as a
-   * vision input so the render is a copy of what they approved rather than
-   * a fresh interpretation of a text description — a text description can
-   * never round-trip a design faithfully.
-   */
-  referenceImageUrl?: string | null
-): Promise<{ front: string; back: string }> {
-  const [front, back] = await Promise.all([
-    generateOneSideCall(systemPrompt, userPrompt, "front", quality, referenceImageUrl),
-    generateOneSideCall(systemPrompt, userPrompt, "back", quality, referenceImageUrl),
-  ]);
-  return { front, back };
+  return { state: "done", imageBase64: image };
 }

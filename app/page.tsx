@@ -1418,11 +1418,10 @@ export default function SmartPrintAI() {
       setPage("app");
       setFinalizingImage(true);
 
-      // Paint the confirmation screen first. confirm-payment below runs the
-      // real design render before it answers (~2 min), and waiting on it here
-      // used to leave the customer staring at the "Tu información" form —
-      // step is still its initial "form" until this resolves, because the
-      // Stripe round-trip wiped all in-memory state.
+      // Paint the confirmation screen first — step is still its initial
+      // "form" until something sets it, because the Stripe round-trip wiped
+      // all in-memory state, and the customer must never see the "Tu
+      // información" form again after paying.
       try {
         const pre = await fetch(`/api/orders/${orderId}?session_id=${encodeURIComponent(sessionId)}`);
         const preData = await pre.json();
@@ -1439,16 +1438,39 @@ export default function SmartPrintAI() {
           body: JSON.stringify({ sessionId }),
         });
         const data = await res.json();
-        setFinalizingImage(false);
         if (!res.ok || !data.order) {
           console.error("confirm-payment error:", data);
+          setFinalizingImage(false);
           return;
         }
         hydrate(data.order);
       } catch (e) {
         console.error("confirm-payment fetch error:", e);
         setFinalizingImage(false);
+        return;
       }
+
+      // The render runs as an OpenAI background job (it takes ~2 min, far
+      // past any serverless request limit), so the image arrives by polling
+      // rather than in the response above. Every call here is a fast read.
+      const deadline = Date.now() + 8 * 60 * 1000;
+      while (Date.now() < deadline) {
+        await new Promise(r => setTimeout(r, 5000));
+        try {
+          const res = await fetch(
+            `/api/orders/${orderId}/render-status?session_id=${encodeURIComponent(sessionId)}`
+          );
+          const data = await res.json();
+          if (!res.ok) continue;
+          if (data.order) hydrate(data.order);
+          if (data.status === "done" || data.status === "failed") break;
+        } catch (e) {
+          // A dropped poll is not a failure — the job keeps running on
+          // OpenAI's side and the next tick picks it up.
+          console.error("render-status poll error:", e);
+        }
+      }
+      setFinalizingImage(false);
     })();
   }, []);
 

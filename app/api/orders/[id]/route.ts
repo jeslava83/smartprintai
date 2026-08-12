@@ -4,8 +4,9 @@ import { supabaseAdmin } from "../../../lib/supabase/admin";
 
 // Lightweight read used the instant the customer lands back from Stripe, so
 // the confirmation screen (order number, quantity, address, total) can paint
-// immediately instead of waiting on confirm-payment — that one also runs the
-// ~2-minute OpenAI render before it answers.
+// immediately instead of waiting on confirm-payment, which has to verify the
+// payment with Stripe first. The design itself arrives later, via
+// /render-status.
 //
 // Gated on the Stripe session id matching the one recorded when checkout was
 // created: the order id alone is not enough, since ids travel in
