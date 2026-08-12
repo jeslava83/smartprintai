@@ -124,7 +124,7 @@ export async function POST(req: NextRequest, ctx: RouteContext<"/api/orders/[id]
           .maybeSingle();
         if (qr?.target_url) {
           try {
-            backPrint = await compositeQrOntoBack(backPrintRaw, qr.target_url);
+            backPrint = await compositeQrOntoBack(backPrintRaw, qr.target_url, concept.accent);
           } catch (err) {
             // Never lose the whole design over the QR — ship the card without
             // it and leave a trace, rather than failing a paid order.

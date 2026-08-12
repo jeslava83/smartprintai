@@ -12,13 +12,20 @@ import { BLEED_W, BLEED_H, SAFETY_PX, PRINT_DPI } from "../design-engine/printSp
 /** 0.6 in at 400 dpi. Comfortably above the ~0.4 in floor for reliable phone scans. */
 export const QR_SIZE_PX = Math.round(0.6 * PRINT_DPI);
 /**
- * Slim white backing behind the code. The model is told to leave that square
- * light and empty, but a design that ignores it would make the QR unreadable,
- * so this guarantees contrast. Kept tight and unstyled — the visible frame is
- * the model's job now, and a second border would read as a sticker.
+ * We draw the whole module — panel, border and code — rather than asking the
+ * model for a frame and dropping the code into it. That split failed in
+ * practice: the model placed its frame wherever it liked while the code went
+ * to fixed coordinates, so they landed apart. Nothing here can drift, because
+ * one piece of code decides every position.
  */
-const PLATE_PAD = 8;
+const PLATE_PAD = 26;
 const PLATE = QR_SIZE_PX + PLATE_PAD * 2;
+/**
+ * Distance from the file edge. SAFETY_PX (75) is the *minimum* legal inset,
+ * and sitting exactly on it reads as crammed against the edge — which is how
+ * the first printed proof looked. This adds breathing room on top of it.
+ */
+const QR_INSET = SAFETY_PX + 45;
 
 /** Vector version — stays sharp at any size, useful for reprints and press. */
 export function renderQrSvg(url: string): Promise<string> {
@@ -37,19 +44,41 @@ export function renderQrPng(url: string, size = QR_SIZE_PX): Promise<Buffer> {
   });
 }
 
+/** Guards against a palette value that would leave the border invisible. */
+function safeAccent(accent?: string | null): string {
+  return accent && /^#[0-9a-fA-F]{6}$/.test(accent) ? accent : "#111111";
+}
+
 /**
- * Places the QR on the back of the card, bottom-right, fully inside the
- * safety area so the cut can never clip it.
+ * Draws the complete QR module on the back of the card: a rounded white panel
+ * with a border in the design's own accent colour, and the code centred
+ * inside it. Bottom-right, comfortably inside the safety area.
+ *
+ * @param accent hex from the chosen concept's palette, so the module belongs
+ *   to the design instead of looking bolted on. Falls back to near-black.
  */
-export async function compositeQrOntoBack(backPng: Buffer, qrUrl: string): Promise<Buffer> {
+export async function compositeQrOntoBack(
+  backPng: Buffer,
+  qrUrl: string,
+  accent?: string | null
+): Promise<Buffer> {
   const qr = await renderQrPng(qrUrl);
+  const stroke = safeAccent(accent);
 
-  const left = BLEED_W - SAFETY_PX - PLATE;
-  const top = BLEED_H - SAFETY_PX - PLATE;
+  const left = BLEED_W - QR_INSET - PLATE;
+  const top = BLEED_H - QR_INSET - PLATE;
 
+  // Soft shadow lifts the module off busy artwork; the accent border ties it
+  // to the palette. Both are drawn here so nothing depends on the model.
   const plate = Buffer.from(
     `<svg width="${PLATE}" height="${PLATE}" xmlns="http://www.w3.org/2000/svg">
-       <rect x="0" y="0" width="${PLATE}" height="${PLATE}" rx="10" ry="10" fill="#ffffff"/>
+       <defs>
+         <filter id="s" x="-25%" y="-25%" width="150%" height="150%">
+           <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#000000" flood-opacity="0.28"/>
+         </filter>
+       </defs>
+       <rect x="6" y="6" width="${PLATE - 12}" height="${PLATE - 12}" rx="26" ry="26"
+             fill="#ffffff" stroke="${stroke}" stroke-width="7" filter="url(#s)"/>
      </svg>`
   );
 
@@ -64,22 +93,18 @@ export async function compositeQrOntoBack(backPng: Buffer, qrUrl: string): Promi
 }
 
 /**
- * Makes the QR read as part of the composition instead of a sticker.
+ * The model reserves the space; we draw everything that goes in it.
  *
- * The split matters: the model designs the *housing* — a framed panel, a
- * label, colours drawn from the palette — and we drop the real, scannable
- * code into the empty middle of it. Asking the model to draw the code
- * itself produces a QR-shaped pattern with wrong modules that no camera
- * reads, which is the one failure that survives all the way to a printed
- * run of a thousand cards.
+ * An earlier version asked the model for a decorative frame and dropped the
+ * code inside — it landed outside the frame, because the model chose its own
+ * position while the code went to fixed coordinates. Reserving a clean area
+ * is the only instruction a layout model can follow reliably.
  */
 export const QR_RESERVED_AREA_PROMPT = [
-  "CÓDIGO QR — INTEGRACIÓN OBLIGATORIA EN EL REVERSO:",
-  "Este diseño llevará un código QR real. No es un adorno pegado encima: debe verse como un elemento más de la composición, pensado desde el principio.",
-  "Diseña, en la ESQUINA INFERIOR DERECHA del reverso, un módulo o panel que aloje el QR y que pertenezca visualmente al diseño:",
-  "- Enmárcalo con la misma gramática visual del resto (mismos bordes, misma esquina redondeada, misma línea o bloque de color que ya usas).",
-  "- Acompáñalo de una llamada corta y elegante, con la tipografía del diseño: «Escanéame», «Síguenos» o «Ver más», según encaje.",
-  "- Equilibra la composición alrededor: el resto del contenido debe estar dispuesto como si ese módulo siempre hubiera estado ahí, no arrinconado para hacerle espacio.",
-  "REGLA TÉCNICA INQUEBRANTABLE: el interior de ese módulo — el cuadrado donde irá el código — debe quedar COMPLETAMENTE VACÍO y de un color claro y liso (blanco o muy claro, sin degradados, sin textura, sin fotografía debajo, sin marca de agua).",
-  "NO dibujes el código QR ni ningún patrón de cuadritos, píxeles o mosaico dentro de ese cuadrado. Déjalo liso. El código real se imprime encima, y cualquier cosa que dibujes ahí lo haría ilegible.",
+  "CÓDIGO QR EN EL REVERSO — ESPACIO RESERVADO:",
+  "Este diseño llevará un código QR real, impreso encima después. Tu trabajo es dejarle sitio y componer alrededor de él, no dibujarlo.",
+  "Deja la ESQUINA INFERIOR DERECHA del reverso completamente limpia: un área cuadrada de aproximadamente el 22% del ancho de la tarjeta, separada del borde.",
+  "En esa zona NO pongas texto, ni logotipo, ni iconos, ni líneas, ni marcos, ni recuadros, ni detalles gráficos importantes. Fondo liso o una zona tranquila del diseño.",
+  "NO dibujes un código QR, ni un recuadro para él, ni cuadritos, píxeles o mosaicos que lo imiten. El módulo completo (marco incluido) se imprime encima; cualquier cosa que dibujes ahí chocaría visualmente con él.",
+  "Compón el resto del reverso equilibrado con ese hueco: distribuye textos y elementos como si ese espacio estuviera ocupado, para que el resultado final se vea intencional y no descentrado.",
 ].join("\n");
