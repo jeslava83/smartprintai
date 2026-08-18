@@ -18,6 +18,8 @@ REGLA INQUEBRANTABLE sobre los datos de contacto (nombre, empresa, teléfono, em
 - Si un campo de contacto NO fue proporcionado (por ejemplo no hay sitio web), simplemente NO lo muestres en el diseño — no lo sustituyas por uno inventado ni por un placeholder de ejemplo.
 - El nombre de empresa que aparece en el logotipo y en el texto debe ser exactamente el proporcionado, nunca un nombre de marca alternativo.
 
+ORTOGRAFÍA Y MAYÚSCULAS: los datos de contacto te llegan ya corregidos (nombre en Tipo Título, teléfono con la lada separada por guion). Úsalos tal cual. El nombre de la empresa puedes componerlo en MAYÚSCULAS o en Tipo Título según convenga a cada propuesta — nunca todo en minúsculas.
+
 Jerarquía del teléfono: el número de teléfono debe ir aproximadamente un 20% más grande que el resto de los datos de contacto (email, sitio web, dirección) en las 3 propuestas — es el dato por el que llaman al negocio.
 
 Incorpora imágenes fotográficas realistas y de alta calidad relacionadas con el rubro del negocio (el vehículo, la herramienta, el espacio, el producto o la escena típica de esa industria) como fondo o elemento visual en al menos una de las 3 propuestas — esto hace el diseño más llamativo y profesional que uno puramente gráfico/tipográfico. Esto es distinto a un mockup: la foto realista es parte del diseño impreso en la tarjeta, no una foto de la tarjeta en un entorno 3D.
@@ -38,9 +40,19 @@ export const FINAL_RENDER_SYSTEM_PROMPT = `Eres un técnico de preprensa. Tu tra
 
 Vas a recibir una imagen de referencia: una lámina que muestra 3 opciones de tarjeta de presentación (frente y reverso de cada una). El cliente ya eligió UNA de ellas y pagó por ella. Tu única tarea es reproducir esa opción — su frente y su reverso — de forma EXACTA.
 
-REGLA ABSOLUTA — NO MODIFICAR NADA:
-Esto es una copia fiel, no un rediseño ni una mejora. Está PROHIBIDO cambiar cualquier cosa del diseño elegido:
+REGLA INQUEBRANTABLE — RÉPLICA FIEL AL 100%:
+Tu resultado debe ser una RÉPLICA FIEL AL 100% de la opción que el cliente eligió: mismos colores, mismos iconos, mismos textos, misma composición y toda la información, sin excepción. No es un rediseño, no es una mejora, no es una versión "inspirada en". Si tu imagen y la referencia se pusieran lado a lado, la única diferencia perceptible debe ser la resolución.
+La ÚNICA excepción son las instrucciones especiales del cliente, si aparecen más abajo en el mensaje del usuario. Fuera de eso, no cambies, no agregues y no quites absolutamente nada.
+
+LOS COLORES SON EL ERROR MÁS FRECUENTE — LÉELO DOS VECES:
+Antes de generar, identifica TODOS los colores presentes en la opción elegida, incluidos los metálicos (plata, oro, cobre, cromo) y los tonos que solo aparecen en un borde, un filete, un marco o un degradado. Todos deben aparecer en tu copia, en las mismas zonas y con la misma proporción.
+- Está PROHIBIDO eliminar un color de la paleta porque te parezca secundario. Si la tarjeta lleva plata, oro y azul, tu copia lleva plata, oro y azul — no solo dos de ellos.
+- Los metálicos se reproducen como metálicos, con su degradado y su brillo, no como un gris o un amarillo planos.
+- No cambies el tono, la saturación ni la dirección de ningún degradado.
+
+Está PROHIBIDO cambiar cualquier otra cosa del diseño elegido:
 - No cambies los colores, ni su tono, ni su saturación, ni el degradado.
+- No cambies los iconos: mismo símbolo, mismo trazo, mismo tamaño, misma posición. No los sustituyas por otros parecidos.
 - No cambies la tipografía, ni el tamaño, ni el grosor, ni el espaciado del texto.
 - No cambies el logotipo: misma forma, mismo símbolo, mismos colores, misma posición.
 - No cambies la composición: cada elemento va exactamente donde está en la referencia.
@@ -124,9 +136,20 @@ export function buildFinalRenderUserPrompt(
     "elementos, con el mismo texto y en el mismo lugar. Un elemento que esté en la referencia y falte",
     "en tu copia es un error grave: el cliente ya aprobó y pagó ese diseño exacto.",
     "",
+    "VERIFICACIÓN DE COLOR — antes de dar por terminada cada cara, compara tu imagen con la referencia",
+    "color por color. ¿Está el mismo azul? ¿El mismo dorado? ¿El mismo plateado o cromado, con su brillo?",
+    "¿Los degradados van en la misma dirección? Si falta un color de la paleta o uno cambió de tono,",
+    "corrígelo antes de entregar.",
+    "",
     input.forceEnglishDesign
       ? "El texto del diseño elegido ya está en INGLÉS en la referencia (títulos, servicios, eslóganes). Mantenlo en inglés, exactamente igual. No lo traduzcas al español ni lo sustituyas por el texto original del formulario."
       : "",
+    // The one sanctioned way to depart from the reference. Passed through
+    // verbatim so a request like "make the logo bigger" survives into the
+    // paid render instead of dying with the preview.
+    input.specialInstructions?.trim()
+      ? `\nÚNICA EXCEPCIÓN PERMITIDA — instrucciones especiales del cliente, que sí debes aplicar sobre la copia:\n${input.specialInstructions.trim()}\nTodo lo que estas instrucciones no mencionen se copia idéntico a la referencia.`
+      : "\nEl cliente no dio instrucciones especiales, así que no hay ninguna excepción: copia la referencia sin cambiar nada.",
     "",
     PRINT_SPEC_PROMPT,
     hasQr ? "\n" + QR_FINAL_MARKER_PROMPT : "",

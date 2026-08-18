@@ -4,6 +4,7 @@ import { getSessionUserId } from "../../../lib/supabase/server";
 import { supabaseAdmin } from "../../../lib/supabase/admin";
 import type { ConceptInput, DesignConcept } from "../../../lib/design-engine/conceptTypes";
 import { priceOrder } from "../../../lib/pricing/cards";
+import { normalizeContactInput } from "../../../lib/design-engine/normalizeContact";
 
 type PaymentMethod = "card" | "apple" | "google" | "paypal";
 
@@ -103,7 +104,9 @@ export async function POST(req: NextRequest) {
         conceptNumber: body.conceptNumber ?? null,
         referenceImageUrl,
       },
-      customer_info_snapshot: body.info,
+      // Same cleanup the previews got, so the snapshot the paid render is
+      // built from carries the identical text.
+      customer_info_snapshot: normalizeContactInput(body.info),
     })
     .select()
     .single();

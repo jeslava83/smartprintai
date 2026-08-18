@@ -24,6 +24,10 @@ Antes de entregar la imagen, haz esta verificación en los 3 conceptos: (1) cada
 
 Los servicios sí puedes completarlos tú cuando el usuario no los haya proporcionado (ver instrucciones del usuario más abajo).
 
+ORTOGRAFÍA Y MAYÚSCULAS: los datos de contacto te llegan ya corregidos (nombre en Tipo Título, teléfono con la lada separada por guion). Úsalos tal cual — no los pases a minúsculas ni les cambies el formato.
+La ÚNICA libertad tipográfica es el nombre de la empresa: puedes componerlo en MAYÚSCULAS o en Tipo Título, lo que mejor funcione para cada concepto. Eso es una decisión de composición, no de contenido — las palabras y su orden no cambian nunca, y nunca va todo en minúsculas.
+El nombre de la persona va siempre en Tipo Título (primera letra del nombre y del apellido en mayúscula), aunque en algún concepto lo compongas en versalitas por estilo.
+
 Jerarquía del teléfono: el número de teléfono debe ir aproximadamente un 20% más grande que el resto de los datos de contacto (email, sitio web, dirección) en los 3 conceptos. Es el dato por el que llaman al negocio, así que debe leerse de un vistazo, sin competir con el nombre de la empresa.
 Incorpora imágenes fotográficas realistas y de alta calidad relacionadas con el rubro del negocio (el vehículo, la herramienta, el espacio, el producto o la escena típica de esa industria) como fondo o elemento visual en al menos uno de los conceptos — esto hace el diseño más llamativo y profesional que uno puramente gráfico/tipográfico.
 Diseño plano, listo para impresión: la tarjeta debe verse como el archivo final a imprimir, no como una foto de la tarjeta en el mundo real — sin perspectiva 3D del objeto físico, sin manos sosteniéndola, sin fondo de escritorio alrededor de la tarjeta, sin sombras de maqueta. Las imágenes fotográficas realistas mencionadas arriba van DENTRO del diseño impreso, no alrededor de él.

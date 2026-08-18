@@ -1307,6 +1307,19 @@ export default function SmartPrintAI() {
   // signup/login switch link inside), logged in shows credits + logout.
   // Replaces the old overloaded "Comprar Diseños AI" pill, which conflated
   // account access with the (now separate) purchase flow.
+  /**
+   * Top bar for the inner pages. Deliberately NOT position:fixed: pinned to
+   * the viewport it rode over the form as you scrolled and sat on top of
+   * whatever was underneath. It belongs with the content at the top of the
+   * page, and scrolls away with it.
+   */
+  const renderTopBar = (maxWidth: number, withPill = true) => (
+    <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,maxWidth,margin:"0 auto",padding:"18px 20px 0",position:"relative",zIndex:2}}>
+      <AnimLogo h={34} onClick={goLanding}/>
+      {withPill && renderAccountPill()}
+    </div>
+  );
+
   const renderAccountPill = () => (
     authUser ? (
       <div style={{display:"flex",alignItems:"center",gap:6,background:"#EAF1F8",border:"1px solid rgba(29,48,73,0.12)",borderRadius:20,padding:"6px 6px 6px 12px",fontSize:12,fontWeight:700,color:NAVY2}}>
@@ -1866,7 +1879,6 @@ export default function SmartPrintAI() {
   if(page==="dashboard" && isAdmin!==true) return (
     <div style={{minHeight:"100vh",color:NAVY,position:"relative",display:"flex",alignItems:"center",justifyContent:"center"}}>
       <BgLayer/>
-      <div style={{position:"fixed",top:16,left:16,zIndex:50}}><AnimLogo h={34} onClick={goLanding}/></div>
       <div style={{background:"#FFFFFF",border:`1px solid ${BORDER}`,borderRadius:20,padding:"48px 40px",width:380,position:"relative",zIndex:1,boxShadow:"0 28px 60px rgba(16,34,64,0.16)"}}>
         <div style={{position:"absolute",top:0,left:0,right:0,height:2,background:"linear-gradient(90deg,transparent,rgba(232,89,12,0.6),transparent)",borderRadius:"20px 20px 0 0"}}/>
         <div style={{textAlign:"center" as const,marginBottom:28}}>
@@ -1903,8 +1915,8 @@ export default function SmartPrintAI() {
   if(page==="dashboard") return (
     <div style={{minHeight:"100vh",color:NAVY,position:"relative"}}>
       <BgLayer/>
-      <div style={{position:"fixed",top:16,left:16,zIndex:50}}><AnimLogo h={34} onClick={goLanding}/></div>
-      <div style={{maxWidth:1100,margin:"0 auto",padding:"40px 24px 80px",position:"relative",zIndex:1}}>
+      {renderTopBar(1100, false)}
+      <div style={{maxWidth:1100,margin:"0 auto",padding:"22px 24px 80px",position:"relative",zIndex:1}}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:28}}>
           <div><h1 style={{fontSize:26,fontWeight:900,marginBottom:4,color:NAVY}}>{t.db}</h1><p style={{color:MUTED,fontSize:13}}>{t.dbSub}</p></div>
           <button onClick={()=>{handleUserLogout();setIsAdmin(false);setPage("landing");}} style={{background:"rgba(220,38,38,0.08)",border:"1px solid rgba(220,38,38,0.2)",borderRadius:10,padding:"8px 16px",fontSize:12,color:"#DC2626",cursor:"pointer",display:"flex",alignItems:"center",gap:6}}>
@@ -2051,9 +2063,8 @@ export default function SmartPrintAI() {
     <div style={{minHeight:"100vh",color:NAVY,position:"relative"}}>
       <BgLayer/>
       {renderCreditModals()}
-      <div style={{position:"fixed",top:16,left:16,zIndex:50}}><AnimLogo h={34} onClick={goLanding}/></div>
-      <div style={{position:"fixed",top:16,right:16,zIndex:50}}>{renderAccountPill()}</div>
-      <div style={{position:"relative",zIndex:1,maxWidth:640,margin:"0 auto",padding:"110px 20px 60px"}}>
+      {renderTopBar(640)}
+      <div style={{position:"relative",zIndex:1,maxWidth:640,margin:"0 auto",padding:"26px 20px 60px"}}>
         <button onClick={goLanding} className="btn-outline" style={{...btnOutline,width:"auto",padding:"9px 16px",fontSize:12,marginBottom:20}}>← {t.backHome}</button>
         <h2 style={{fontSize:24,fontWeight:900,marginBottom:4,color:NAVY}}>{t.myAccountTitle}</h2>
 
@@ -2125,14 +2136,13 @@ export default function SmartPrintAI() {
       <style>{`@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}`}</style>
       <BgLayer/>
       {renderCreditModals()}
-      <div style={{position:"fixed",top:16,left:16,zIndex:50}}><AnimLogo h={34} onClick={goLanding}/></div>
-      <div style={{position:"fixed",top:16,right:16,zIndex:50}}>{renderAccountPill()}</div>
+      {renderTopBar(720)}
       {step!=="confirm"&&step!=="generating"&&(
         <div style={{display:"flex",gap:3,padding:"14px 28px 0",maxWidth:720,margin:"0 auto",position:"relative",zIndex:1}}>
           {progress.map((_,i)=><div key={i} style={{height:2,flex:1,borderRadius:2,background:pIdx>=i?"#E8590C":"#E4E9F0",transition:"background .3s"}}/>)}
         </div>
       )}
-      <div style={{maxWidth:720,margin:"0 auto",padding:"58px 20px 80px",position:"relative",zIndex:1}}>
+      <div style={{maxWidth:720,margin:"0 auto",padding:"30px 20px 80px",position:"relative",zIndex:1}}>
 
         {step==="form"&&(
           <div>

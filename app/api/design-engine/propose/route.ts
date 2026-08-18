@@ -10,6 +10,7 @@ import {
   CONCEPTS_JSON_SCHEMA,
 } from "../../../lib/design-engine/conceptPrompt";
 import { uploadDataUrlToStorage } from "../../../lib/storage";
+import { normalizeContactInput } from "../../../lib/design-engine/normalizeContact";
 import type { ConceptInput } from "../../../lib/design-engine/conceptTypes";
 
 type ProposeBody = ConceptInput & { fingerprint?: string; designId?: string; hasQr?: boolean };
@@ -54,7 +55,10 @@ export async function POST(req: NextRequest) {
 
     identity = guard.identity;
     creditType = guard.creditType;
-    const currentInput = input;
+    // Tidied before the model ever sees it — a name typed in lowercase or a
+    // phone typed as ten run-together digits would otherwise be printed
+    // exactly that way, since the prompt copies contact data verbatim.
+    const currentInput = normalizeContactInput(input);
 
     const { imageBase64, concepts } = await runWithCostContext(
       { designId, userId: identity.userId },
