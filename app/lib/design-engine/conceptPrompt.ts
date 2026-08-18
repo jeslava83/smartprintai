@@ -18,7 +18,9 @@ REGLA INQUEBRANTABLE sobre los datos de contacto (nombre, empresa, teléfono, em
 - Un email se copia carácter por carácter, con el mismo usuario y el mismo dominio. Nunca lo cambies a gmail, outlook u otro dominio distinto al que te dieron.
 - Nunca uses un teléfono, email o dominio de ejemplo, de relleno o "de muestra", ni siquiera si el dato real te parece poco estético o incompleto.
 - Si un campo de contacto NO fue proporcionado, simplemente NO lo muestres — no lo sustituyas por uno inventado.
-Antes de entregar la imagen, verifica cada dato de contacto contra los que te dio el usuario. Un teléfono o un email inventado hace la tarjeta INSERVIBLE, aunque el diseño sea excelente.
+COMPLETITUD: cada dato de contacto que el usuario SÍ proporcionó debe aparecer visible en la tarjeta, en los 3 conceptos. Omitir el email, el teléfono o el sitio web porque "el diseño se ve más limpio sin él" es un error: el cliente lo escribió porque quiere que sus clientes lo vean. Si no cabe, reorganiza la composición — nunca elimines un dato.
+
+Antes de entregar la imagen, haz esta verificación en los 3 conceptos: (1) cada dato proporcionado aparece; (2) cada uno coincide carácter por carácter con lo que dio el usuario; (3) no aparece ningún dato de contacto que el usuario NO haya dado. Un email faltante o un dominio inventado hace la tarjeta INSERVIBLE, aunque el diseño sea excelente.
 
 Los servicios sí puedes completarlos tú cuando el usuario no los haya proporcionado (ver instrucciones del usuario más abajo).
 
@@ -38,13 +40,22 @@ export function buildConceptUserPrompt(input: ConceptInput, hasQr = false): stri
     ? `Servicios: ${input.services}`
     : `Servicios: el cliente no especificó servicios — propone de 3 a 5 servicios típicos y realistas para un negocio de "${input.industry}".`;
 
+  // Every field is always listed, including the empty ones. Omitting a
+  // missing field left the model to fill the silence: with no "Sitio web"
+  // line it invented a domain, and with nothing saying the email had to be
+  // shown it quietly dropped it. A field that isn't there has to be stated
+  // as absent, out loud.
+  const missing = (what: string) => `NO PROPORCIONADO — no lo inventes, no muestres ningún ${what}`;
   const lines = [
     "DATOS DE CONTACTO EXACTOS — cópialos carácter por carácter en los 3 conceptos (ver la regla inquebrantable del system prompt):",
     `Empresa: ${input.company}`,
-    input.name ? `Nombre: ${input.name}` : null,
-    input.phone ? `Teléfono: ${input.phone}` : null,
-    input.email ? `Email: ${input.email}` : null,
-    input.website ? `Sitio web: ${input.website}` : null,
+    `Nombre: ${input.name || missing("nombre de persona")}`,
+    `Teléfono: ${input.phone || missing("teléfono")}`,
+    `Email: ${input.email || missing("email")}`,
+    `Sitio web: ${input.website || missing("dominio, URL ni sitio web")}`,
+    "",
+    "TODOS los datos marcados arriba con un valor real DEBEN aparecer visibles en la tarjeta (en el frente o en el reverso) en los 3 conceptos. No omitas ninguno porque no te encaje en la composición: si no cabe, cambia la composición, no el contenido. Los marcados como NO PROPORCIONADO simplemente no se muestran.",
+    "",
     `Industria: ${input.industry}`,
     servicesLine,
     input.specialInstructions ? `Instrucciones especiales del cliente: ${input.specialInstructions}` : null,
