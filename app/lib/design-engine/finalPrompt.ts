@@ -18,6 +18,8 @@ REGLA INQUEBRANTABLE sobre los datos de contacto (nombre, empresa, teléfono, em
 - Si un campo de contacto NO fue proporcionado (por ejemplo no hay sitio web), simplemente NO lo muestres en el diseño — no lo sustituyas por uno inventado ni por un placeholder de ejemplo.
 - El nombre de empresa que aparece en el logotipo y en el texto debe ser exactamente el proporcionado, nunca un nombre de marca alternativo.
 
+Jerarquía del teléfono: el número de teléfono debe ir aproximadamente un 20% más grande que el resto de los datos de contacto (email, sitio web, dirección) en las 3 propuestas — es el dato por el que llaman al negocio.
+
 Incorpora imágenes fotográficas realistas y de alta calidad relacionadas con el rubro del negocio (el vehículo, la herramienta, el espacio, el producto o la escena típica de esa industria) como fondo o elemento visual en al menos una de las 3 propuestas — esto hace el diseño más llamativo y profesional que uno puramente gráfico/tipográfico. Esto es distinto a un mockup: la foto realista es parte del diseño impreso en la tarjeta, no una foto de la tarjeta en un entorno 3D.
 Debes invocar la herramienta de generación de imágenes EXACTAMENTE 6 veces, en este orden estricto: Propuesta 1 - Frente, Propuesta 1 - Reverso, Propuesta 2 - Frente, Propuesta 2 - Reverso, Propuesta 3 - Frente, Propuesta 3 - Reverso.
 Cada imagen es una sola cara de la tarjeta (no un collage ni una comparación) — diseño plano, listo para imprimir, sin mockups, sin perspectiva 3D del objeto físico, sin manos sosteniéndola, sin fondos de escritorio alrededor de la tarjeta, sin sombras de maqueta.
@@ -68,23 +70,42 @@ export function buildFinalRenderUserPrompt(
   hasReferenceImage: boolean,
   hasQr = false
 ): string {
-  const contactLines = [
-    `Nombre: ${input.name || "NO PROPORCIONADO — no lo inventes, no muestres ningún nombre de persona"}`,
-    `Empresa: ${input.company}`,
-    `Teléfono: ${input.phone || "NO PROPORCIONADO — no lo inventes, no muestres ningún teléfono"}`,
-    `Email: ${input.email || "NO PROPORCIONADO — no lo inventes, no muestres ningún email"}`,
-    `Sitio web: ${input.website || "NO PROPORCIONADO — no lo inventes, no muestres ningún dominio/URL"}`,
-    input.services?.trim()
-      ? `Servicios: ${input.services}`
-      : `Servicios: usa exactamente los servicios que aparecen en la opción elegida de la imagen de referencia.`,
-  ].join("\n");
+  // With the reference image in hand it is the only authority on what the
+  // card says. Feeding the raw services text alongside it was actively
+  // harmful: the model re-typeset the card from that list instead of
+  // copying the column, which is how a back that read "Engine Diagnostics"
+  // in the approved preview came back as the customer's raw Spanish notes,
+  // minus the "OUR SERVICES" heading and the tagline. Only when there is no
+  // reference does the text have to come from the form.
+  const contactLines = hasReferenceImage
+    ? [
+        "NO reescribas el texto a partir de esta lista — el texto correcto es el que YA aparece en la",
+        "opción elegida. Esta lista existe solo para que verifiques que copiaste bien, carácter por",
+        "carácter. Si algo aquí no coincide con la referencia, gana SIEMPRE la referencia.",
+        `Nombre: ${input.name || "(no proporcionado)"}`,
+        `Empresa: ${input.company}`,
+        `Teléfono: ${input.phone || "(no proporcionado)"}`,
+        `Email: ${input.email || "(no proporcionado)"}`,
+        `Sitio web: ${input.website || "(no proporcionado)"}`,
+        "Servicios, títulos, eslóganes y cualquier otro texto: cópialos tal cual están en la opción elegida.",
+      ].join("\n")
+    : [
+        `Nombre: ${input.name || "NO PROPORCIONADO — no lo inventes, no muestres ningún nombre de persona"}`,
+        `Empresa: ${input.company}`,
+        `Teléfono: ${input.phone || "NO PROPORCIONADO — no lo inventes, no muestres ningún teléfono"}`,
+        `Email: ${input.email || "NO PROPORCIONADO — no lo inventes, no muestres ningún email"}`,
+        `Sitio web: ${input.website || "NO PROPORCIONADO — no lo inventes, no muestres ningún dominio/URL"}`,
+        input.services?.trim() ? `Servicios: ${input.services}` : "",
+      ].filter(Boolean).join("\n");
 
   return [
     hasReferenceImage
       ? `La imagen adjunta es la lámina de comparación que vio el cliente. El cliente eligió la OPCIÓN ${conceptNumber} (la columna ${conceptNumber} de 3, contando de izquierda a derecha), cuyo estilo es "${concept.style}". Reproduce EXACTAMENTE el frente y el reverso de esa opción — ignora por completo las otras dos.`
       : `El cliente eligió la opción ${conceptNumber}, de estilo "${concept.style}". No hay imagen de referencia disponible, así que reconstrúyela con la mayor fidelidad posible a partir de esta especificación.`,
     "",
-    `Señas de identidad de la opción elegida, para que no te equivoques de columna:`,
+    hasReferenceImage
+      ? `Los siguientes datos sirven ÚNICAMENTE para identificar cuál de las 3 columnas es la elegida. NO son una especificación de diseño ni una lista de cosas a rehacer: una vez identificada la columna, copia lo que ves, no lo que dice esta descripción.`
+      : `Señas de identidad de la opción elegida:`,
     `- Estilo: ${concept.style}`,
     `- Paleta de colores: ${concept.colors.join(", ")}`,
     `- Tipografía de título: ${concept.fonts.title} / Tipografía de cuerpo: ${concept.fonts.body}`,
@@ -95,6 +116,17 @@ export function buildFinalRenderUserPrompt(
     "",
     "Texto que debe aparecer, carácter por carácter (debe coincidir con lo que ya se ve en la opción elegida):",
     contactLines,
+    "",
+    "INVENTARIO OBLIGATORIO — antes de generar cada cara, recorre la opción elegida en la referencia y",
+    "lista mentalmente TODO lo que contiene: logotipo, nombre, datos de contacto, títulos de sección",
+    "(por ejemplo \"OUR SERVICES\"), la lista completa de servicios con sus iconos, eslóganes o frases",
+    "decorativas, sellos, franjas, bordes y la foto de fondo. Tu imagen debe contener esos mismos",
+    "elementos, con el mismo texto y en el mismo lugar. Un elemento que esté en la referencia y falte",
+    "en tu copia es un error grave: el cliente ya aprobó y pagó ese diseño exacto.",
+    "",
+    input.forceEnglishDesign
+      ? "El texto del diseño elegido ya está en INGLÉS en la referencia (títulos, servicios, eslóganes). Mantenlo en inglés, exactamente igual. No lo traduzcas al español ni lo sustituyas por el texto original del formulario."
+      : "",
     "",
     PRINT_SPEC_PROMPT,
     hasQr ? "\n" + QR_FINAL_MARKER_PROMPT : "",

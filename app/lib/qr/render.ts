@@ -100,13 +100,25 @@ export function renderQrSvg(url: string): Promise<string> {
   return QRCode.toString(url, { type: "svg", errorCorrectionLevel: "M", margin: 4 });
 }
 
+/**
+ * Quiet zone baked into the PNG, in modules.
+ *
+ * The spec asks for 4. We draw 2 here and make up the rest outside the
+ * image: compositeQrOntoBack paints a white backing over the whole marker
+ * that extends past the code, and the card's own design puts more light
+ * area around that. Four modules *inside* the PNG meant the printed code
+ * was surrounded by a thick white border and looked tiny inside its frame —
+ * the customer's words were "queda mucho espacio blanco y se ve muy
+ * pequeño". Verified by decoding the real composited back afterwards; if
+ * this is lowered further, re-run that check.
+ */
+const QR_QUIET_MODULES = 2;
+
 export function renderQrPng(url: string, size = QR_SIZE_PX): Promise<Buffer> {
   return QRCode.toBuffer(url, {
     type: "png",
     errorCorrectionLevel: "M",
-    // Quiet zone. Below 4 modules scanners start failing, so this is not a
-    // knob to shrink when space is tight.
-    margin: 4,
+    margin: QR_QUIET_MODULES,
     width: size,
     color: { dark: "#000000ff", light: "#ffffffff" },
   });
@@ -192,7 +204,10 @@ export async function compositeQrOntoBack(
     const bx = Math.max(0, marker.box.left - bleed);
     const by = Math.max(0, marker.box.top - bleed);
 
-    const inset = Math.round(marker.size * 0.06);
+    // How much of the model's slot the code fills. Was 0.06 of margin on
+    // each side; tightened so the printed code comes out ~20% larger, which
+    // is what the frame the model draws actually calls for.
+    const inset = Math.round(marker.size * 0.01);
     const codeSize = marker.size - inset * 2;
     const qr = await renderQrPng(qrUrl, codeSize);
     const backing = Buffer.from(
