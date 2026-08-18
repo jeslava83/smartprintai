@@ -3,6 +3,7 @@ import { stripe, isStripeConfigured } from "../../../lib/stripe/client";
 import { getSessionUserId } from "../../../lib/supabase/server";
 import { supabaseAdmin } from "../../../lib/supabase/admin";
 import type { ConceptInput, DesignConcept } from "../../../lib/design-engine/conceptTypes";
+import { priceOrder } from "../../../lib/pricing/cards";
 
 type PaymentMethod = "card" | "apple" | "google" | "paypal";
 
@@ -10,8 +11,9 @@ interface OrderCheckoutBody {
   designId?: string;
   quantity: string;
   wantsEmail: boolean;
-  unitPriceUsd: number;
-  totalUsd: number;
+  // Deliberately absent: the price is computed server-side from
+  // `quantity` (see lib/pricing/cards.ts). The client may still send these
+  // keys; they are ignored.
   email?: string;
   shipping: {
     fullName: string;
@@ -51,9 +53,26 @@ export async function POST(req: NextRequest) {
   const userId = await getSessionUserId(); // null is fine — guest checkout
   const body = (await req.json()) as OrderCheckoutBody;
 
-  if (!body.quantity || !body.shipping?.fullName || !body.shipping?.address || !body.totalUsd || !body.concept || !body.info) {
+  if (!body.quantity || !body.shipping?.fullName || !body.shipping?.address || !body.concept || !body.info) {
     return NextResponse.json({ error: "Faltan datos del pedido" }, { status: 400 });
   }
+
+  // The price is decided here, never by the caller. body.unitPriceUsd and
+  // body.totalUsd are ignored entirely — they used to drive the Stripe
+  // amount, which meant anyone could name their own price.
+  const price = priceOrder(body.quantity, !!body.wantsEmail);
+  if (!price) {
+    return NextResponse.json({ error: "Cantidad no válida" }, { status: 400 });
+  }
+
+  // This URL is handed to OpenAI, which fetches it server-side. Accepting an
+  // arbitrary one would turn checkout into a request-forwarding gadget, so
+  // only files from our own public Storage bucket are allowed through.
+  const storagePrefix = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/`;
+  const referenceImageUrl =
+    typeof body.referenceImageUrl === "string" && body.referenceImageUrl.startsWith(storagePrefix)
+      ? body.referenceImageUrl
+      : null;
 
   const { data: order, error } = await supabaseAdmin
     .from("orders")
@@ -64,8 +83,8 @@ export async function POST(req: NextRequest) {
       design_id: body.designId ?? null,
       quantity: body.quantity,
       wants_email: !!body.wantsEmail,
-      unit_price_usd: body.unitPriceUsd,
-      total_usd: body.totalUsd,
+      unit_price_usd: price.unitPriceUsd,
+      total_usd: price.totalUsd,
       ship_full_name: body.shipping.fullName,
       ship_address: body.shipping.address,
       ship_city: body.shipping.city ?? null,
@@ -82,7 +101,7 @@ export async function POST(req: NextRequest) {
       concept_snapshot: {
         ...body.concept,
         conceptNumber: body.conceptNumber ?? null,
-        referenceImageUrl: body.referenceImageUrl ?? null,
+        referenceImageUrl,
       },
       customer_info_snapshot: body.info,
     })
@@ -103,7 +122,7 @@ export async function POST(req: NextRequest) {
         {
           price_data: {
             currency: "usd",
-            unit_amount: Math.round(body.totalUsd * 100),
+            unit_amount: Math.round(price.totalUsd * 100),
             product_data: { name: `SmartPrint AI — ${body.quantity} tarjetas` },
           },
           quantity: 1,

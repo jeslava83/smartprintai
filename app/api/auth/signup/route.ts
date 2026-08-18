@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "../../../lib/supabase/admin";
-import { getClientIp } from "../../../lib/credits/identity";
+import { getClientIp, sanitizeFingerprint } from "../../../lib/credits/identity";
+import { sendSignupConfirmationEmail } from "../../../lib/email";
 
 interface SignupBody {
   email?: string;
@@ -17,9 +18,9 @@ interface SignupBody {
 }
 
 // Creates the account server-side (so we can seed design_credits correctly)
-// and auto-confirms the email — this product has no separate email
-// verification step today. The client signs in immediately after with
-// supabase.auth.signInWithPassword using the same credentials. Also
+// and emails a confirmation link. The client does NOT sign in afterwards
+// any more — the account stays unconfirmed until the customer clicks the
+// link, and Supabase refuses the sign-in until then. Also
 // creates the customer's `profiles` row in the same request — the signup
 // form collects full contact info up front (not just email/password), see
 // migration_007_customer_profiles.sql for why that's a separate table
@@ -43,10 +44,19 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { data, error } = await supabaseAdmin.auth.admin.createUser({
+  // generateLink creates the account AND hands back the confirmation link
+  // without sending anything itself, so we deliver it through Resend like
+  // every other email this app sends.
+  //
+  // This replaced admin.createUser({ email_confirm: true }), which marked
+  // every address confirmed on the spot. That let anyone register with
+  // someone else's email — the project has "Confirm email" switched on, and
+  // auto-confirming was the one thing bypassing it (verified: an
+  // unconfirmed account is refused at sign-in with "Email not confirmed").
+  const { data, error } = await supabaseAdmin.auth.admin.generateLink({
+    type: "signup",
     email,
     password,
-    email_confirm: true,
   });
 
   if (error || !data.user) {
@@ -75,7 +85,11 @@ export async function POST(req: NextRequest) {
 
   const ip = getClientIp(req);
   const orParts: string[] = [];
-  if (fingerprint) orParts.push(`fingerprint.eq.${fingerprint}`);
+  // Sanitised for the same reason as in guard.ts: this value lands inside a
+  // PostgREST filter string, where a crafted fingerprint could rewrite the
+  // query that decides whether this person already spent their free design.
+  const safeFingerprint = sanitizeFingerprint(fingerprint);
+  if (safeFingerprint) orParts.push(`fingerprint.eq.${safeFingerprint}`);
   if (ip && ip !== "unknown") orParts.push(`ip.eq.${ip}`);
 
   let alreadyUsedFree = false;
@@ -98,5 +112,17 @@ export async function POST(req: NextRequest) {
   });
   if (creditError) console.error("design_credits seed error:", creditError.message);
 
-  return NextResponse.json({ ok: true });
+  const confirmUrl = data.properties?.action_link;
+  if (confirmUrl) {
+    await sendSignupConfirmationEmail({ to: email, fullName: `${firstName} ${lastName}`, confirmUrl });
+  } else {
+    // Shouldn't happen, but an account nobody can confirm is worse than a
+    // loud log: without the link the customer is stuck until an operator
+    // resends it from the Supabase dashboard.
+    console.error("signup: generateLink returned no action_link for", email);
+  }
+
+  // needsConfirmation tells the client not to attempt an immediate sign-in —
+  // it would fail with "Email not confirmed" and look like a broken signup.
+  return NextResponse.json({ ok: true, needsConfirmation: true });
 }

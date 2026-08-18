@@ -29,15 +29,27 @@ export function getClientIp(req: NextRequest): string {
   return "unknown";
 }
 
+/**
+ * Fingerprints are interpolated into PostgREST `.or()` filter strings when
+ * checking the anonymous free-design cap. That syntax is comma- and
+ * dot-delimited, so an unfiltered value could inject extra conditions and
+ * make the "have you already used your free design?" lookup match nothing —
+ * i.e. unlimited free designs, paid for with real OpenAI money. Anything
+ * outside a conservative charset is dropped rather than escaped: a real
+ * fingerprint is a hex hash, so nothing legitimate is lost.
+ */
+export function sanitizeFingerprint(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim().slice(0, 200);
+  return /^[A-Za-z0-9_-]+$/.test(trimmed) ? trimmed : null;
+}
+
 export async function resolveIdentity(
   req: NextRequest,
   bodyFingerprint: string | null | undefined
 ): Promise<CallerIdentity> {
   const userId = await getSessionUserId();
   const ip = getClientIp(req);
-  const fingerprint =
-    typeof bodyFingerprint === "string" && bodyFingerprint.trim()
-      ? bodyFingerprint.trim().slice(0, 200)
-      : null;
+  const fingerprint = sanitizeFingerprint(bodyFingerprint);
   return { userId, fingerprint, ip };
 }

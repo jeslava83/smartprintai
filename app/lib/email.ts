@@ -77,3 +77,50 @@ function buildHtml(input: OrderConfirmationEmailInput): string {
     </div>
   `;
 }
+
+export interface SignupConfirmationEmailInput {
+  to: string;
+  fullName: string;
+  confirmUrl: string;
+}
+
+/**
+ * Delivers the account-confirmation link ourselves instead of letting
+ * Supabase's built-in mailer do it — that one is rate-limited to a handful
+ * of messages an hour and would start refusing real customers.
+ */
+export async function sendSignupConfirmationEmail(input: SignupConfirmationEmailInput): Promise<void> {
+  if (!resend) return;
+  try {
+    await resend.emails.send({
+      from: FROM,
+      to: input.to,
+      subject: "Confirma tu cuenta — SmartPrint AI",
+      html: buildSignupHtml(input),
+    });
+  } catch (err) {
+    console.error("sendSignupConfirmationEmail error:", err instanceof Error ? err.message : err);
+  }
+}
+
+function buildSignupHtml(input: SignupConfirmationEmailInput): string {
+  return `
+    <div style="font-family:sans-serif;max-width:520px;margin:0 auto;color:#172A48">
+      <h2 style="color:#172A48">¡Bienvenido, ${input.fullName}!</h2>
+      <p>Solo falta un paso: confirma tu correo para activar tu cuenta.</p>
+
+      <p style="text-align:center;margin:26px 0">
+        <a href="${input.confirmUrl}"
+           style="background:#E8590C;color:#fff;text-decoration:none;font-weight:700;
+                  padding:14px 28px;border-radius:12px;display:inline-block">
+          Confirmar mi cuenta
+        </a>
+      </p>
+
+      <p style="font-size:12px;color:#64748B">
+        Si no creaste esta cuenta, ignora este mensaje y no pasará nada.
+      </p>
+      <p style="color:#94A3B8;font-size:12px;margin-top:24px">SmartPrint AI</p>
+    </div>
+  `;
+}

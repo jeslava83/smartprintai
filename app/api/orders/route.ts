@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUserId } from "../../lib/supabase/server";
 import { supabaseAdmin } from "../../lib/supabase/admin";
+import { priceOrder } from "../../lib/pricing/cards";
+import { redactOrderForCustomer } from "../../lib/orders/redact";
 
 type PaymentMethod = "card" | "apple" | "google" | "paypal";
 
@@ -11,8 +13,9 @@ interface CreateOrderBody {
   pdfUrl?: string;
   quantity: string;
   wantsEmail: boolean;
-  unitPriceUsd: number;
-  totalUsd: number;
+  // Deliberately absent: the price is computed server-side from
+  // `quantity` (see lib/pricing/cards.ts). The client may still send these
+  // keys; they are ignored.
   email?: string;
   shipping: {
     fullName: string;
@@ -52,7 +55,7 @@ export async function GET() {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({ orders: data });
+  return NextResponse.json({ orders: (data || []).map(redactOrderForCustomer) });
 }
 
 export async function POST(req: NextRequest) {
@@ -61,6 +64,14 @@ export async function POST(req: NextRequest) {
   const body = (await req.json()) as CreateOrderBody;
   if (!body.quantity || !body.shipping?.fullName || !body.shipping?.address || !body.paymentMethod) {
     return NextResponse.json({ error: "Faltan datos del pedido" }, { status: 400 });
+  }
+
+  // Priced server-side for the same reason as /api/stripe/order-checkout —
+  // an order row whose total came from the client is a bad record even when
+  // no money moves through this route.
+  const price = priceOrder(body.quantity, !!body.wantsEmail);
+  if (!price) {
+    return NextResponse.json({ error: "Cantidad no válida" }, { status: 400 });
   }
 
   const { data, error } = await supabaseAdmin
@@ -74,8 +85,8 @@ export async function POST(req: NextRequest) {
       pdf_url: body.pdfUrl ?? null,
       quantity: body.quantity,
       wants_email: !!body.wantsEmail,
-      unit_price_usd: body.unitPriceUsd,
-      total_usd: body.totalUsd,
+      unit_price_usd: price.unitPriceUsd,
+      total_usd: price.totalUsd,
       ship_full_name: body.shipping.fullName,
       ship_address: body.shipping.address,
       ship_city: body.shipping.city ?? null,
@@ -92,5 +103,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({ order: data });
+  return NextResponse.json({ order: redactOrderForCustomer(data) });
 }

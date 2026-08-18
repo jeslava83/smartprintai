@@ -31,14 +31,20 @@ const RATE_LIMITS = {
 };
 
 // Lets the business owner (or anyone else testing the app) generate
-// unlimited real designs from a known IP/fingerprint — skips BOTH the
-// rate limit and the anonymous free-design cap entirely, never touches
+// unlimited real designs from a known IP — skips BOTH the rate limit and
+// the anonymous free-design cap entirely, never touches
 // generation_attempts for the check. Comma-separated in .env.local;
 // `::1`/`127.0.0.1` cover local dev out of the box. Add a real public IP
 // here for the same bypass once deployed. This is an allowlist, not a
 // login-gated admin role — anyone whose traffic matches gets unlimited
-// free real OpenAI calls, so keep this list to IPs/fingerprints you
-// actually trust.
+// free real OpenAI calls, so keep this list to IPs you actually trust.
+//
+// The matching fingerprint bypass (ADMIN_BYPASS_FINGERPRINTS) was removed:
+// a fingerprint is just a string the browser sends, so the bypass value
+// travelled in every request from the owner's own machine. Anyone who saw
+// it once — a shared screen, a proxy log, devtools — got unlimited paid
+// OpenAI generation, with no way to notice. An IP can at least not be
+// typed in by the caller.
 // Node/Next report local IPv4 connections as "::ffff:127.0.0.1" (the
 // IPv4-mapped IPv6 form) at least as often as plain "127.0.0.1" — strip
 // that prefix so either spelling in the env var matches the same entry.
@@ -46,13 +52,9 @@ const stripV4Mapped = (ip: string) => ip.replace(/^::ffff:/, "");
 
 const ADMIN_BYPASS_IPS = (process.env.ADMIN_BYPASS_IPS || "")
   .split(",").map((s) => stripV4Mapped(s.trim())).filter(Boolean);
-const ADMIN_BYPASS_FINGERPRINTS = (process.env.ADMIN_BYPASS_FINGERPRINTS || "")
-  .split(",").map((s) => s.trim()).filter(Boolean);
 
 function isAdminBypass(identity: CallerIdentity): boolean {
-  if (identity.ip && ADMIN_BYPASS_IPS.includes(stripV4Mapped(identity.ip))) return true;
-  if (identity.fingerprint && ADMIN_BYPASS_FINGERPRINTS.includes(identity.fingerprint)) return true;
-  return false;
+  return !!identity.ip && ADMIN_BYPASS_IPS.includes(stripV4Mapped(identity.ip));
 }
 
 export interface GenerationMeta {

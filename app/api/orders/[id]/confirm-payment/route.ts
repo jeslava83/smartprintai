@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { stripe, isStripeConfigured } from "../../../../lib/stripe/client";
 import { supabaseAdmin } from "../../../../lib/supabase/admin";
+import { redactOrderForCustomer } from "../../../../lib/orders/redact";
 import { startFinalRender } from "../../../../lib/design-engine/openaiClient";
 import { FINAL_RENDER_SYSTEM_PROMPT, buildFinalRenderUserPrompt } from "../../../../lib/design-engine/finalPrompt";
 import { sendOrderConfirmationEmail } from "../../../../lib/email";
@@ -51,6 +52,17 @@ export async function POST(req: NextRequest, ctx: RouteContext<"/api/orders/[id]
 
   if (session.metadata?.order_id !== id || session.payment_status !== "paid") {
     return NextResponse.json({ error: "El pago no pudo verificarse para este pedido" }, { status: 402 });
+  }
+
+  // Belt and braces on top of server-side pricing: confirm Stripe actually
+  // collected what the order says it costs. Without this, "paid" alone was
+  // enough — a session for one dollar confirmed a nine-hundred-dollar order.
+  const expectedCents = Math.round(Number(order.total_usd) * 100);
+  if (session.amount_total !== expectedCents) {
+    console.error(
+      `confirm-payment amount mismatch on ${id}: cobrado ${session.amount_total}, esperado ${expectedCents}`
+    );
+    return NextResponse.json({ error: "El importe pagado no coincide con el pedido" }, { status: 402 });
   }
 
   let current = order;
@@ -132,5 +144,5 @@ export async function POST(req: NextRequest, ctx: RouteContext<"/api/orders/[id]
     });
   }
 
-  return NextResponse.json({ order: current });
+  return NextResponse.json({ order: redactOrderForCustomer(current) });
 }
