@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSessionUserId } from "../../lib/supabase/server";
 import { supabaseAdmin } from "../../lib/supabase/admin";
 import { priceOrder } from "../../lib/pricing/cards";
-import { redactOrderForCustomer } from "../../lib/orders/redact";
+import { presentOrderForCustomer } from "../../lib/orders/redact";
 
 type PaymentMethod = "card" | "apple" | "google" | "paypal";
 
@@ -55,7 +55,10 @@ export async function GET() {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({ orders: (data || []).map(redactOrderForCustomer) });
+  // Signed in parallel — one round trip per file would make a long order
+  // history crawl.
+  const orders = await Promise.all((data || []).map((o) => presentOrderForCustomer(o)));
+  return NextResponse.json({ orders });
 }
 
 export async function POST(req: NextRequest) {
@@ -103,5 +106,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({ order: redactOrderForCustomer(data) });
+  return NextResponse.json({ order: await presentOrderForCustomer(data) });
 }

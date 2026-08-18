@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUserId } from "../../../lib/supabase/server";
 import { supabaseAdmin } from "../../../lib/supabase/admin";
-import { redactOrderForCustomer } from "../../../lib/orders/redact";
+import { presentOrderForCustomer } from "../../../lib/orders/redact";
 
 // Lightweight read used the instant the customer lands back from Stripe, so
 // the confirmation screen (order number, quantity, address, total) can paint
@@ -34,7 +34,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/orders/[id]"
   if (!data) {
     return NextResponse.json({ error: "Pedido no encontrado" }, { status: 404 });
   }
-  return NextResponse.json({ order: redactOrderForCustomer(data) });
+  return NextResponse.json({ order: await presentOrderForCustomer(data) });
 }
 
 interface PatchBody {
@@ -72,5 +72,5 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<"/api/orders/[id
     console.error("orders PATCH claim error:", error.message);
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
-  return NextResponse.json({ order: redactOrderForCustomer(data) });
+  return NextResponse.json({ order: await presentOrderForCustomer(data) });
 }

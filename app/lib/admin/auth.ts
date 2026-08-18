@@ -7,9 +7,12 @@
 // allowlist. That keeps it a deploy-time decision with no migration and no
 // extra table — and, importantly, nothing about it reaches the browser.
 //
-// The x-admin-key header is still accepted so scripts and curl can reach
-// these endpoints without a browser session. It is NOT a fallback for the
-// UI: the dashboard authenticates as a real user.
+// There used to be a second door: an ADMIN_API_KEY shared secret accepted
+// in an x-admin-key header, kept around for scripts and curl. It was
+// removed — nothing used it once the dashboard moved to session auth, and a
+// single header was enough to pull every customer's name and home address.
+// A secret that grants that much and is never rotated is worth more to an
+// attacker than it was ever worth to us.
 
 import { NextRequest } from "next/server";
 import { createSupabaseServerClient } from "../supabase/server";
@@ -33,13 +36,12 @@ export async function isAdminSession(): Promise<boolean> {
 }
 
 /**
- * Gate for every /api/admin/* route: a real admin session, or the shared
- * secret for non-browser callers. Deliberately returns a plain boolean —
- * callers answer 401 without revealing which check failed.
+ * Gate for every /api/admin/* route. Deliberately returns a plain boolean —
+ * callers answer 401 without revealing why.
+ *
+ * Takes the request for signature stability across the admin routes even
+ * though the session is read from cookies, not from it.
  */
-export async function isAuthorizedAdmin(req: NextRequest): Promise<boolean> {
-  const expected = process.env.ADMIN_API_KEY;
-  const key = req.headers.get("x-admin-key");
-  if (expected && key === expected) return true;
+export async function isAuthorizedAdmin(_req: NextRequest): Promise<boolean> {
   return isAdminSession();
 }

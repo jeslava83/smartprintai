@@ -2,11 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "../../../lib/supabase/admin";
 import { isAuthorizedAdmin } from "../../../lib/admin/auth";
 
-// The existing admin panel login in page.tsx is client-side only (a demo
-// convenience, not real auth) — nowhere near enough to protect real
-// financial data. This route requires a separate shared secret header
-// instead. Set ADMIN_API_KEY in .env.local; the admin dashboard sends it
-// from a value the operator enters once (see page.tsx dashboard section).
+// Real spend and revenue figures, gated on a real admin session — see
+// lib/admin/auth.ts for why the old shared-secret header is gone.
 export async function GET(req: NextRequest) {
   if (!(await isAuthorizedAdmin(req))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

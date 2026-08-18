@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { stripe, isStripeConfigured } from "../../../../lib/stripe/client";
 import { supabaseAdmin } from "../../../../lib/supabase/admin";
-import { redactOrderForCustomer } from "../../../../lib/orders/redact";
+import { presentOrderForCustomer } from "../../../../lib/orders/redact";
 import { startFinalRender } from "../../../../lib/design-engine/openaiClient";
 import { FINAL_RENDER_SYSTEM_PROMPT, buildFinalRenderUserPrompt } from "../../../../lib/design-engine/finalPrompt";
 import { sendOrderConfirmationEmail } from "../../../../lib/email";
+import { signedUrlFor, EMAIL_SIGNED_URL_TTL } from "../../../../lib/storage";
 import type { ConceptInput, DesignConcept } from "../../../../lib/design-engine/conceptTypes";
 
 interface ConfirmPaymentBody {
@@ -92,7 +93,10 @@ export async function POST(req: NextRequest, ctx: RouteContext<"/api/orders/[id]
         referenceImageUrl?: string | null;
       };
       const info = current.customer_info_snapshot as ConceptInput;
-      const referenceImageUrl = snapshot.referenceImageUrl ?? null;
+      // OpenAI fetches this URL itself, and the bucket is private now — hand
+      // it a signed one or the model renders with no reference and the
+      // "exact copy" stops being exact.
+      const referenceImageUrl = await signedUrlFor(snapshot.referenceImageUrl);
 
       const { frontId, backId } = await startFinalRender(
         FINAL_RENDER_SYSTEM_PROMPT,
@@ -138,11 +142,15 @@ export async function POST(req: NextRequest, ctx: RouteContext<"/api/orders/[id]
       shipCity: current.ship_city || "",
       shipState: current.ship_state || "",
       shipZip: current.ship_zip || "",
-      frontImageUrl: current.front_image_url,
-      backImageUrl: current.back_image_url,
-      pdfUrl: current.pdf_url,
+      // A link in an email has to still work tomorrow, so these get a much
+      // longer life than the ones the website hands out.
+      frontImageUrl: await signedUrlFor(current.front_image_url, EMAIL_SIGNED_URL_TTL),
+      backImageUrl: await signedUrlFor(current.back_image_url, EMAIL_SIGNED_URL_TTL),
+      pdfUrl: current.wants_email
+        ? await signedUrlFor(current.pdf_url, EMAIL_SIGNED_URL_TTL)
+        : null,
     });
   }
 
-  return NextResponse.json({ order: redactOrderForCustomer(current) });
+  return NextResponse.json({ order: await presentOrderForCustomer(current) });
 }

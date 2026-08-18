@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "../../../lib/supabase/admin";
 import { isAuthorizedAdmin } from "../../../lib/admin/auth";
+import { presentOrderForAdmin } from "../../../lib/orders/redact";
 
-// Same shared-secret pattern as /api/admin/costs — the existing admin
-// panel login in page.tsx is a client-side-only demo, not real auth, so
-// real order data (customer name/address/phone, design files) is gated
-// separately behind ADMIN_API_KEY instead.
+// Every order with the customer's name, address and phone — gated on a real
+// admin session (see lib/admin/auth.ts). This is the most sensitive read in
+// the app; nothing here is reachable without being signed in as an address
+// on the ADMIN_EMAILS allowlist.
 export async function GET(req: NextRequest) {
   if (!(await isAuthorizedAdmin(req))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -21,5 +22,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({ orders: data || [] });
+  // The bucket is private, so the panel's download links have to be
+  // signed or they 400 on click.
+  const orders = await Promise.all((data || []).map((o) => presentOrderForAdmin(o)));
+  return NextResponse.json({ orders });
 }

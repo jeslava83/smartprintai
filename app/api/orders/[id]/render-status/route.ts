@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "../../../../lib/supabase/admin";
-import { redactOrderForCustomer } from "../../../../lib/orders/redact";
+import { presentOrderForCustomer } from "../../../../lib/orders/redact";
 import { collectRenderedSide } from "../../../../lib/design-engine/openaiClient";
 import { assembleAndStoreDesign } from "../../../../lib/design-engine/assembleDesign";
 import type { DesignConcept } from "../../../../lib/design-engine/conceptTypes";
@@ -40,14 +40,14 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/orders/[id]/
 
   // Already finished (or finished by a parallel poll) — nothing to do.
   if (order.front_image_url) {
-    return NextResponse.json({ status: "done", order: redactOrderForCustomer(order) });
+    return NextResponse.json({ status: "done", order: await presentOrderForCustomer(order) });
   }
   if (!order.render_front_id || !order.render_back_id) {
     // confirm-payment hasn't run, or failed to start the jobs. The client
     // keeps polling; re-calling confirm-payment is what retries it.
     return NextResponse.json({
       status: order.render_status === "failed" ? "failed" : "pending",
-      order: redactOrderForCustomer(order),
+      order: await presentOrderForCustomer(order),
     });
   }
 
@@ -62,10 +62,10 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/orders/[id]/
     await supabaseAdmin.from("orders").update({ render_status: "failed" }).eq("id", id);
     // The customer already paid; this needs a manual re-trigger, so the
     // message stays internal rather than being surfaced verbatim.
-    return NextResponse.json({ status: "failed", order: redactOrderForCustomer(order) });
+    return NextResponse.json({ status: "failed", order: await presentOrderForCustomer(order) });
   }
   if (front.state !== "done" || back.state !== "done") {
-    return NextResponse.json({ status: "pending", order: redactOrderForCustomer(order) });
+    return NextResponse.json({ status: "pending", order: await presentOrderForCustomer(order) });
   }
 
   try {
@@ -91,11 +91,11 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/orders/[id]/
       .single();
     if (saveError) throw new Error(saveError.message);
 
-    return NextResponse.json({ status: "done", order: redactOrderForCustomer(updated) });
+    return NextResponse.json({ status: "done", order: await presentOrderForCustomer(updated) });
   } catch (err: unknown) {
     // Left as pending on purpose: the OpenAI jobs still hold the images, so
     // the next poll can retry the assembly without re-rendering anything.
     console.error("render-status assemble error:", err instanceof Error ? err.message : err);
-    return NextResponse.json({ status: "pending", order: redactOrderForCustomer(order) });
+    return NextResponse.json({ status: "pending", order: await presentOrderForCustomer(order) });
   }
 }
