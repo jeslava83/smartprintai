@@ -112,7 +112,7 @@ export function renderQrSvg(url: string): Promise<string> {
  * pequeño". Verified by decoding the real composited back afterwards; if
  * this is lowered further, re-run that check.
  */
-const QR_QUIET_MODULES = 2;
+const QR_QUIET_MODULES = 1;
 
 export function renderQrPng(url: string, size = QR_SIZE_PX): Promise<Buffer> {
   return QRCode.toBuffer(url, {
@@ -195,19 +195,21 @@ export async function compositeQrOntoBack(
   const marker = await findMarkerRegion(backPng);
 
   if (marker) {
-    // White covers the *whole* marker, a few pixels wider than it measured.
-    // Anything left uncovered prints as bright magenta, and the model's edges
-    // are soft, so the overdraw is deliberate.
-    const bleed = 4;
+    // White covers the *whole* marker, wider than it measured. Two reasons:
+    // anything left uncovered prints as bright magenta and the model's edges
+    // are soft, and — since the code now fills the slot edge to edge — this
+    // overdraw is most of the quiet zone the scanner needs. Widening it
+    // buys back margin without shrinking the code.
+    const bleed = 10;
     const bw = marker.box.width + bleed * 2;
     const bh = marker.box.height + bleed * 2;
     const bx = Math.max(0, marker.box.left - bleed);
     const by = Math.max(0, marker.box.top - bleed);
 
-    // How much of the model's slot the code fills. Was 0.06 of margin on
-    // each side; tightened so the printed code comes out ~20% larger, which
-    // is what the frame the model draws actually calls for.
-    const inset = Math.round(marker.size * 0.01);
+    // The code now fills the model's slot edge to edge. The quiet zone is
+    // whatever the white backing adds beyond it (it overdraws the marker by
+    // `bleed`) plus the light plate the design itself puts around the slot.
+    const inset = 0;
     const codeSize = marker.size - inset * 2;
     const qr = await renderQrPng(qrUrl, codeSize);
     const backing = Buffer.from(
