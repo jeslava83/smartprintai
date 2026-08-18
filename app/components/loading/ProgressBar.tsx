@@ -24,7 +24,7 @@ export const ProgressBar = memo(function ProgressBar({
   return (
     <div className={className}>
       <div
-        className="relative h-2 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-white/10"
+        className="relative h-2.5 w-full overflow-hidden rounded-full bg-slate-200 shadow-inner dark:bg-white/10"
         role="progressbar"
         aria-label={label}
         aria-valuemin={determinate ? 0 : undefined}
@@ -45,7 +45,18 @@ export const ProgressBar = memo(function ProgressBar({
             animate={{ scaleX: pct / 100 }}
             transition={{ duration: 0.45, ease: EASE_OUT_EXPO }}
           >
-            <div className="h-full w-full" />
+            {/* Sheen travelling along the filled part — tells you the bar
+                is live even in the stretch where the number barely moves. */}
+            <motion.div
+              className="h-full w-full rounded-full"
+              style={{
+                background:
+                  "linear-gradient(90deg, transparent, rgba(255,255,255,0.55), transparent)",
+                willChange: "transform",
+              }}
+              animate={reduced ? undefined : { x: ["-100%", "100%"] }}
+              transition={{ duration: 1.6, ease: EASE_IN_OUT_SOFT, repeat: Infinity }}
+            />
           </motion.div>
         ) : reduced ? (
           <div
@@ -66,7 +77,7 @@ export const ProgressBar = memo(function ProgressBar({
       </div>
 
       {determinate && (
-        <div className="mt-2 text-right text-[11px] font-bold tabular-nums text-slate-500 dark:text-slate-400">
+        <div className="mt-2 text-right text-[12px] font-extrabold tabular-nums text-orange-700 dark:text-orange-300">
           {Math.round(pct)}%
         </div>
       )}

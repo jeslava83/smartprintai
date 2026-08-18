@@ -19,11 +19,12 @@ import { Particles } from "./Particles";
 import { PrintingMachine } from "./PrintingMachine";
 import { ProgressBar } from "./ProgressBar";
 import { WorkerAnimation } from "./WorkerAnimation";
-import { EASE_OUT_BACK, EASE_OUT_EXPO, usePrefersReducedMotion } from "./motion";
+import { EASE_OUT_BACK, EASE_OUT_EXPO, useEstimatedProgress, usePrefersReducedMotion } from "./motion";
 import type { LoadingScreenProps } from "./types";
 
 export const LoadingScreen = memo(function LoadingScreen({
   progress,
+  estimatedSeconds,
   title,
   messages,
   note,
@@ -35,6 +36,11 @@ export const LoadingScreen = memo(function LoadingScreen({
 }: LoadingScreenProps) {
   const reduced = usePrefersReducedMotion();
   const done = phase === "success";
+
+  // A real percentage wins; otherwise fall back to the elapsed-time
+  // estimate. Once finished the bar fills completely, whichever fed it.
+  const estimated = useEstimatedProgress(estimatedSeconds, !done);
+  const shown = done ? 100 : (progress ?? estimated);
 
   return (
     <section
@@ -106,7 +112,7 @@ export const LoadingScreen = memo(function LoadingScreen({
                 className="mt-2"
               />
 
-              <ProgressBar value={progress} label={title} className="mx-auto mt-3 max-w-[320px]" />
+              <ProgressBar value={shown} label={title} className="mx-auto mt-3 max-w-[320px]" />
 
               {badge && (
                 <div className="mt-4 inline-flex items-center gap-2 rounded-full border border-orange-300/70 bg-white px-3.5 py-1.5 dark:border-orange-400/30 dark:bg-white/5">

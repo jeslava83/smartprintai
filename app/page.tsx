@@ -2616,6 +2616,11 @@ export default function SmartPrintAI() {
                 <LoadingScreen
                   title={t.workingTitle}
                   messages={t.workingMsgs.split("|")}
+                  // No progress events come back from a background render,
+                  // so the bar is driven by elapsed time against the ~2 min
+                  // this actually takes. It eases off near the end and only
+                  // reaches 100% when the design really lands.
+                  estimatedSeconds={120}
                   badge={t.waitTimeNotice}
                   note={t.generatingFinalWait}
                 />

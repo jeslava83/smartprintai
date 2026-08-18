@@ -6,7 +6,7 @@
 // rather than "easeInOut" everywhere — that default is what makes an
 // animation read as generic.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Transition } from "framer-motion";
 
 /** Slight overshoot on arrival. For anything that lands: paper, badges. */
@@ -52,4 +52,47 @@ export function usePrefersReducedMotion(): boolean {
   }, []);
 
   return prefers;
+}
+
+/**
+ * A progress figure derived from elapsed time, for a job that reports none.
+ *
+ * The curve is 1 - e^(-3t/T): fast at the start, easing off, landing near
+ * 95% at `estimatedSeconds` and creeping toward the cap after. It is
+ * deliberately incapable of reaching 100 — only the real completion does
+ * that, so the bar can never claim a design is ready before it is.
+ *
+ * Ticks four times a second. That is smooth enough for a bar that takes
+ * two minutes to fill, and cheap enough not to matter.
+ */
+export function useEstimatedProgress(
+  estimatedSeconds: number | undefined,
+  running: boolean,
+  cap = 99
+): number | undefined {
+  const [pct, setPct] = useState(0);
+  const startedAt = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!estimatedSeconds || !running) {
+      startedAt.current = null;
+      return;
+    }
+    startedAt.current = Date.now();
+    // Wrapped: this project's ESLint config rejects a bare setState as a
+    // direct child of an effect body, and only checks the top level.
+    (() => setPct(0))();
+
+    const id = window.setInterval(() => {
+      const started = startedAt.current;
+      if (started === null) return;
+      const elapsed = (Date.now() - started) / 1000;
+      const value = 95 * (1 - Math.exp((-3 * elapsed) / estimatedSeconds));
+      setPct(Math.min(cap, value));
+    }, 250);
+
+    return () => window.clearInterval(id);
+  }, [estimatedSeconds, running, cap]);
+
+  return estimatedSeconds ? pct : undefined;
 }

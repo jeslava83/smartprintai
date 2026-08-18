@@ -95,11 +95,12 @@ export default function LoadingDemoPage() {
 
       <section className="flex flex-col gap-3">
         <h2 className="text-sm font-bold uppercase tracking-wider text-slate-400">
-          2. Render final pagado — sin porcentaje, es un trabajo en segundo plano
+          2. Render final pagado — porcentaje estimado por tiempo (aquí acelerado a 20 s)
         </h2>
         <LoadingScreen
           title="Preparando tu diseño final"
           messages={RENDER_MESSAGES}
+          estimatedSeconds={20}
           badge="Este proceso puede tardar hasta 2 minutos"
           note="Estamos creando la copia exacta de tu diseño en calidad de impresión. No cierres esta página."
           phase={phase}

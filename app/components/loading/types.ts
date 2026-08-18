@@ -23,6 +23,15 @@ export const SCENE = {
 export interface LoadingScreenProps {
   /** 0–100. Omit for an indeterminate wait. */
   progress?: number;
+  /**
+   * Typical duration in seconds. When `progress` is absent this drives an
+   * elapsed-time estimate instead of an indeterminate sweep — the paid
+   * render is a background job with no progress events, but two minutes of
+   * a bar that never fills reads as broken. The curve eases toward 95% at
+   * roughly this many seconds and never reaches 100 on its own; only the
+   * success state does that.
+   */
+  estimatedSeconds?: number;
   /** Big line under the illustration. */
   title: string;
   /** Rotating status lines. Cycles every `messageIntervalMs`. */
