@@ -1706,10 +1706,10 @@ export default function SmartPrintAI() {
           zIndex:1, but later in DOM) or the language dropdown panel below
           renders behind the hero-collage sample-card image. */}
       <div style={{position:"relative",zIndex:20,display:"flex",alignItems:"center",justifyContent:"space-between",padding:"18px 28px",maxWidth:1180,margin:"0 auto",gap:20}}>
-        <div style={{display:"flex",flexDirection:"column" as const}}>
-          <AnimLogo h={38}/>
-          <span style={{fontSize:10,fontWeight:700,letterSpacing:1.2,color:MUTED,marginTop:2,textTransform:"uppercase" as const}}>{t.tag}</span>
-        </div>
+        {/* Logo only. The tagline used to be repeated under it, but it
+            already appears twice on this screen: inside the logo artwork
+            and in the hero pill above the headline. */}
+        <AnimLogo h={38}/>
         <nav className="nav-links">
           {[[t.navHow,"#como-funciona"],[t.navEx,"#ejemplos"],[t.navPricing,"#precios"],[t.navTest,"#testimonios"],[t.navFaq,"#faq"]].map(([label,href])=>(
             <a key={href} href={href} style={{fontSize:14,fontWeight:600,color:SLATE,textDecoration:"none",whiteSpace:"nowrap" as const}}>{label}</a>
